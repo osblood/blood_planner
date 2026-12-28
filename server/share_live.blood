@@ -1,16 +1,147 @@
-/// What the domain `share` does. This file is yours: `oschema` made it once, and never writes it again.
+/// What the domain `share` does: what a person sees and does. The calls between Heroes are in `guest`. This file is
+/// yours: `oschema` made it once, and never writes it again.
 namespace planner.share
 
-pub layer ShareApi.Live: ShareApi {
-    fn share_home() -> ShareHome fails { rpcbin.Fault } { rpcbin.not_made("share_home")? }
-    fn share_invite(req: ShareInviteReq) -> SharePerson fails { rpcbin.Fault } { rpcbin.not_made("share_invite")? }
-    fn share_people(project_sid: str) -> std.Vec<SharePerson> fails { rpcbin.Fault } { rpcbin.not_made("share_people")? }
-    fn share_role_set(req: MemberRoleReq) -> SharePerson fails { rpcbin.Fault } { rpcbin.not_made("share_role_set")? }
-    fn share_remove(member_sid: str) -> SharePerson fails { rpcbin.Fault } { rpcbin.not_made("share_remove")? }
-    fn share_join(invite_sid: str) -> ProjectHome fails { rpcbin.Fault } { rpcbin.not_made("share_join")? }
-    fn share_decline(invite_sid: str) -> bool fails { rpcbin.Fault } { rpcbin.not_made("share_decline")? }
-    fn share_leave(project_sid: str) -> ProjectHome fails { rpcbin.Fault } { rpcbin.not_made("share_leave")? }
-    fn share_status(project_sid: str) -> ShareStatus fails { rpcbin.Fault } { rpcbin.not_made("share_status")? }
-    fn share_refusals_clear(project_sid: str) -> u32 fails { rpcbin.Fault } { rpcbin.not_made("share_refusals_clear")? }
-    fn service_message_receive(msg: ServiceMessageIn) -> ServiceMessageAck fails { rpcbin.Fault } { rpcbin.not_made("service_message_receive")? }
+/// How long a refusal is shown.
+priv const REFUSAL_KEEP: i64 = 86400
+
+pub layer ShareApi.Live: ShareApi needs { sql.Db, store.Place, std.sys.Clock, std.sys.Random, std.sys.Net, std.sys.Stdio, std.tasks.Tasks, rpcbin.Caller, planner.Router, planner.Friends } {
+    fn share_home() -> ShareHome fails { rpcbin.Fault } {
+        let copies = store.all<SharedCopy>()?
+        let mine: std.Vec<ProjectHome> = []
+        for p in store.all<planner.project.Project>()? {
+            let sid = planner.sid_of(p)
+            if copies.any({ c => c.project_sid == sid }) { continue }
+            mine.push(ProjectHome { project_sid: sid.clone(), name: p.name.clone(), mine: true, role: .Lead, state: .Active, ended: .None, shared: is_shared(sid)? })
+        }
+        mine.sort_by({ a, b => std.text.lower(a.name).cmp(std.text.lower(b.name)) })
+        // One that ended before its project came has nothing to read, and nothing to remove.
+        let shared = [home_of(c) for c in copies if !c.deleted && !(c.state == .Ended && c.project_sid.len() == 0)]
+        shared.sort_by({ a, b => if rank(a.state) == rank(b.state) { std.text.lower(a.name).cmp(std.text.lower(b.name)) } else { rank(a.state).cmp(rank(b.state)) } })
+        let who = planner.person()
+        let asked = [i.clone() for i in store.all<planner.peers.InvitationIn>()? if i.state == .Pending && (who.len() == 0 || i.person.len() == 0 || i.person == who)]
+        asked.sort_by({ a, b => a.received_at.secs.cmp(b.received_at.secs) })
+        ShareHome { mine, shared, invitations: [Invitation { invite_sid: planner.sid_of(i), project_name: i.project_name.clone(), owner_name: planner.inviter(i), owner_address: "${i.user_key}@${i.router_key}", role: i.role, received_at: .Some(i.received_at) } for i in asked] }
+    }
+    /// No transaction is open while the Communicator is asked: see `App` in main.blood.
+    fn share_invite(req: ShareInviteReq) -> SharePerson fails { rpcbin.Fault } {
+        let to = planner.whom(req)?
+        let m: planner.project.Member = try { sql.tx_write() { tx => provide { sql.InTx(tx.id()) } { planner.invite(req, to)? } }? } catch {
+            rpcbin.Fault { status, code, text, data } => fail rpcbin.Fault { status, code, text, data },
+            e => fail store.broken(e),
+        }
+        view(m, false, planner.person(), true, false)
+    }
+    fn share_people(project_sid: str) -> std.Vec<SharePerson> fails { rpcbin.Fault } {
+        let _ = planner.get_project(project_sid)?
+        let all = planner.in_project<planner.project.Member>(project_sid)?
+        let who = planner.person()
+        let out: std.Vec<SharePerson> = []
+        if planner.copy_of(project_sid)? is .Some(c) {
+            let owner = c.sid_map.lookup("members/${c.owner_row_sid}") ?? ""
+            let me = c.sid_map.lookup("members/${c.owner_member_sid}") ?? ""
+            for m in all { let p = view(m, planner.sid_of(m) == owner, "", false, false); p.me = p.member_sid == me; out.push(p) }
+        } else {
+            let s = planner.share_of(project_sid)?
+            let person = if s is .Some(x) { x.owner_person.clone() } else { who.clone() }
+            let owner = if planner.owner_row(all, person) is .Some(o) { planner.sid_of(o) } else { "" }
+            for m in all {
+                let p = view(m, planner.sid_of(m) == owner, who, true, planner.is_lost(m)?)
+                if p.owner && who.len() > 0 && who == person { p.me = true }
+                out.push(p)
+            }
+        }
+        out.sort_by({ a, b => if a.owner == b.owner { std.text.lower(a.name).cmp(std.text.lower(b.name)) } else { b.owner.cmp(a.owner) } })
+        out
+    }
+    fn share_role_set(req: MemberRoleReq) -> SharePerson fails { rpcbin.Fault } {
+        let m = planner.owned_member(req.member_sid)?
+        m.role = req.role
+        view(store.put(m)?, false, planner.person(), true, false)
+    }
+    fn share_remove(member_sid: str) -> SharePerson fails { rpcbin.Fault } {
+        let m = planner.owned_member(member_sid)?
+        if m.address.len() == 0 { fail store.refused("the owner cannot be removed") }
+        m.state = .Removed
+        view(store.put(m)?, false, planner.person(), true, false)
+    }
+    /// The owner is asked at once, so the project is there when their Hero is. Else it comes later by itself.
+    fn share_join(invite_sid: str) -> ProjectHome fails { rpcbin.Fault } {
+        let who = planner.signed_in()?
+        let i = planner.my_invitation(invite_sid, who)?
+        let friend: std.Option<str> = planner.Friends.name_of(i.router_key, i.user_key) catch { rpcbin.Fault { .. } => .Some("") }
+        if friend is .None && i.state != .Declined { let owner = planner.inviter(i); fail planner.forbidden("You have not joined ${i.project_name} yet: $owner is not one of your accepted contacts, so Planner could not ask for it. Accept $owner in Contacts, then join again.") }
+        let sid: str = try { sql.tx_write() { tx => provide { sql.InTx(tx.id()) } { planner.join(planner.my_invitation(invite_sid, who)?, who)? } }? } catch {
+            rpcbin.Fault { status, code, text, data } => fail rpcbin.Fault { status, code, text, data },
+            e => fail store.broken(e),
+        }
+        let c: SharedCopy = store.get(sid)?
+        if c.state == .Joining { planner.visit(c)? }
+        home_of(store.get<SharedCopy>(sid)?)
+    }
+    fn share_decline(invite_sid: str) -> bool fails { rpcbin.Fault } { planner.decline(planner.my_invitation(invite_sid, planner.signed_in()?)?)? }
+    fn share_leave(project_sid: str) -> ProjectHome fails { rpcbin.Fault } {
+        let .Some(c) = planner.copy_of(project_sid)? else { fail store.refused("this project is not a copy of someone else's") }
+        if c.state != .Ended { planner.leaves(mut c)?; let _ = store.set(c)? }
+        home_of(c)
+    }
+    fn share_status(project_sid: str) -> ShareStatus fails { rpcbin.Fault } {
+        let _ = planner.get_project(project_sid)?
+        let .Some(c) = planner.copy_of(project_sid)? else { return ShareStatus { project_sid: project_sid.clone(), mine: true, shared: is_shared(project_sid)?, role: .Lead, state: .Active, ended: .None, can_edit: true } }
+        let sending: std.Vec<str> = []
+        for p in planner.pending_of(project_sid)? { if !sending.contains(p.local_sid) { sending.push(p.local_sid.clone()) } }
+        let refusals = [r.clone() for r in store.having<ShareRefusal>([store.word_cell("project_sid", project_sid)])? if planner.now() - r.at.secs <= REFUSAL_KEEP]
+        refusals.sort_by({ a, b => b.at.secs.cmp(a.at.secs) })
+        ShareStatus {
+            project_sid: project_sid.clone(), mine: false, shared: true, role: c.role, state: c.state, ended: c.ended, owner_name: planner.shown_owner(c),
+            can_edit: (c.state == .Active || c.state == .Behind) && c.role != .Viewer, sending, refusals, note: note_of(c),
+        }
+    }
+    fn share_refusals_clear(project_sid: str) -> u32 fails { rpcbin.Fault } {
+        let all = store.having<ShareRefusal>([store.word_cell("project_sid", project_sid)])?
+        for r in all { let _ = store.delete<ShareRefusal>(planner.sid_of(r))? }
+        all.len().to_u32()
+    }
+    /// The hook of the older way to share, by messages through hero_communicator. Nothing comes in here any more.
+    fn service_message_receive(msg: ServiceMessageIn) -> ServiceMessageAck fails { rpcbin.Fault } {
+        if !rpcbin.Caller.who().box { fail planner.forbidden("only this Hero's Communicator hands in service messages") }
+        ServiceMessageAck { outcome: .Refused, note: "this Planner shares with direct calls between Heroes, and takes no `${msg.kind}`" }
+    }
+}
+
+priv fn is_shared(project: str) -> bool needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    if planner.share_of(project)? is .None { return false }
+    planner.in_project<planner.project.Member>(project)?.any({ m => planner.takes_part(m) })
+}
+
+priv fn rank(s: CopyState) -> u64 { match s { .Active => 0, .Joining => 1, .Behind => 2, .Ended => 3 } }
+
+priv fn home_of(c: SharedCopy) -> ProjectHome { ProjectHome { project_sid: c.project_sid.clone(), name: c.name.clone(), owner_name: planner.shown_owner(c), role: c.role, state: c.state, ended: c.ended } }
+
+priv fn view(m: planner.project.Member, owner: bool, who: str, mine: bool, lost: bool) -> SharePerson {
+    SharePerson {
+        member_sid: planner.sid_of(m), name: m.name.clone(), role: m.role, state: m.state, address: if mine { m.address.clone() } else { "" }, owner,
+        me: who.len() > 0 && m.person == who, delivery: if lost { "not_delivered" } else { "" },
+    }
+}
+
+/// The sentence above a copy.
+priv fn note_of(c: SharedCopy) -> str {
+    let owner = planner.shown_owner(c)
+    match c.state {
+        .Joining => "Waiting for $owner's Hero to send ${c.name}.",
+        .Behind => "This copy may be out of date. Waiting for $owner's Hero.",
+        .Active => match c.role {
+            .Viewer => "Shared by $owner. You can only read it.",
+            .Lead => "Shared by $owner. You can change the plan and the project itself.",
+            .Member => "Shared by $owner. You can change the plan.",
+        },
+        .Ended => match c.ended {
+            .Removed => "No longer shared: $owner removed you. This copy is read-only.",
+            .Left => "No longer shared: you left. This copy is read-only.",
+            .Deleted => "No longer shared: $owner deleted the project. This copy is read-only.",
+            .TooBig => "${c.name} has grown too big to send. Your copy stopped on ${planner.nice_day(c.synced_at)}.",
+            .None => "This project is not shared with you right now, so it can't be changed.",
+        },
+    }
 }

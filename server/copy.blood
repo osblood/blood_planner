@@ -1,0 +1,497 @@
+/// The side of a copy: what its person changes is kept until the owner took it, and what the owner has is put in.
+namespace planner
+
+// ── a call changed the copy ──────────────────────────────────────────────
+
+/// The person removed the copy: they leave the project. The row stays, so that nobody takes the invitation up again.
+priv fn copy_is_gone(project: str) needs { sql.Db, store.Place, std.sys.Clock } fails { rpcbin.Fault } {
+    let .Some(c) = copy_of(project)? else { return () }
+    if c.state != .Ended { leaves(mut c)? }
+    forget_changes(project)?
+    c.project_sid = ""
+    c.deleted = true
+    c.sid_map = Map.new()
+    let _ = store.set(c)?
+}
+
+/// Ends a copy because its person goes, and tells the owner.
+pub fn leaves(mut c: planner.share.SharedCopy) needs { sql.Db, store.Place, std.sys.Clock } fails { rpcbin.Fault } {
+    tell(hero_in(c.owner_address), .Leave, c.owner_project_sid, c.owner_member_sid)?
+    ends(mut c, .Left)?
+}
+
+priv fn ends(mut c: planner.share.SharedCopy, why: planner.share.CopyEnd) needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    c.state = .Ended
+    c.ended = why
+    c.behind_since = .None
+    for p in pending_of(c.project_sid)? { let _ = store.delete<planner.share.PendingChange>(sid_of(p))? }
+}
+
+priv fn forget_changes(project: str) needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    for p in pending_of(project)? { let _ = store.delete<planner.share.PendingChange>(sid_of(p))? }
+    for r in store.having<planner.share.ShareRefusal>([store.word_cell("project_sid", project)])? { let _ = store.delete<planner.share.ShareRefusal>(sid_of(r))? }
+}
+
+/// What waits for the owner, in the order in which it was done.
+pub fn pending_of(project: str) -> Vec<planner.share.PendingChange> needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    if project.len() == 0 { return [] }
+    let all = store.having<planner.share.PendingChange>([store.word_cell("project_sid", project)])?
+    all.sort_by({ a, b => a.member_seq.cmp(b.member_seq) })
+    all
+}
+
+/// The code counters of a copy are its own guess; the owner gives the last word.
+priv fn is_sent(w: Write) -> bool { !(w.table == .Project && w.fields.len() == 1 && w.fields[0] == "counters") }
+
+priv fn keep_writes(project: str, writes: Vec<Write>) needs { sql.Db, store.Place, std.sys.Clock, std.sys.Random } fails { rpcbin.Fault } {
+    let .Some(c) = copy_of(project)? else { return () }
+    let time = at(now())
+    for w in writes {
+        if !is_sent(w) { continue }
+        if c.state == .Ended || c.state == .Joining { fail forbidden("This project is not shared with you right now, so it can't be changed.") }
+        let no = refusal(c.role, w.table, shown_owner(c))
+        if no.len() > 0 { fail forbidden(no) }
+        if w.after.len() > MOST_BYTES { fail store.refused("This change is too big to send (over 1 MB).") }
+        c.member_seq += 1
+        let id = std.enc.hex_str(try { std.sys.Random.bytes(16)? } catch { _ => fail rpcbin.Fault { status: 1, code: -32603, text: "there are no random numbers" } })
+        let _ = store.set(planner.share.PendingChange {
+            project_sid: project.clone(), change_id: id, member_seq: c.member_seq, op: w.op, table: w.table, local_sid: w.sid.clone(),
+            fields: match w.op { .Create => w.after.clone(), .Delete => "{}", .Set => picked(w.after, w.fields) catch { e => fail bad_row(e) } },
+            before: w.before.clone(), message_sid: "", state: .Sending, sent_at: time,
+        })?
+    }
+    let _ = store.set(c)?
+}
+
+priv fn picked(row: str, fields: Vec<str>) -> str fails { std.json.Bad } {
+    let doc = std.json.Doc.parse(row)?
+    let r = doc.root()
+    let parts: Vec<str> = []
+    for f in fields { if r.get(f) is .Some(v) { parts.push("${std.json.encode(f)}:${text_of(v)}") } }
+    "{${std.text.join(parts, ",")}}"
+}
+
+// ── what is sent to the owner ────────────────────────────────────────────
+
+/// From the sids of the owner to ours, or the other way.
+priv fn names_of(c: planner.share.SharedCopy, to_ours: bool) -> Names {
+    let n = strict_names()
+    for (key, ours) in c.sid_map.entries() {
+        let parts = key.split("/")
+        let kind = kind_of(parts[0])
+        let _ = if to_ours { n.new.insert("$kind:${parts[1]}", ours.clone()) } else { n.new.insert("$kind:$ours", parts[1].clone()) }
+    }
+    n
+}
+
+/// The sid the owner has for our row; "" when the owner does not have it.
+priv fn theirs(c: planner.share.SharedCopy, table: planner.share.ShareTable, ours: str) -> str {
+    let start = place(table, "")
+    for (key, sid) in c.sid_map.entries() { if sid == ours && key.starts_with(start) { return key[start.len()..key.len()].clone() } }
+    ""
+}
+
+/// The call for a change. A row that the owner does not have cannot be named, so a field with one is empty.
+pub fn change_for(c: planner.share.SharedCopy, p: planner.share.PendingChange) -> planner.guest.Change fails { rpcbin.Fault } {
+    let row = ""
+    if p.op != .Delete {
+        let d = only_row(p.table, p.fields)?
+        rename_all(mut d, names_of(c, false))
+        row = row_text(p.table, d)
+    }
+    planner.guest.Change {
+        project_sid: c.owner_project_sid.clone(), change_id: p.change_id.clone(), op: p.op, table: p.table,
+        sid: if p.op == .Create { "" } else { theirs(c, p.table, p.local_sid) }, fields: if p.op == .Set { fields_in(p.fields) catch { e => fail bad_row(e) } } else { [] }, row,
+    }
+}
+
+/// The owner answered. What was not taken is put back, and the whole project is asked for again.
+pub fn settle_change(copy: str, p: planner.share.PendingChange, a: planner.guest.ChangeAnswer) needs { sql.Db, store.Place, std.sys.Clock } fails { rpcbin.Fault } {
+    let .Some(c) = store.find<planner.share.SharedCopy>(copy)? else { return () }
+    if !store.exists<planner.share.PendingChange>(sid_of(p))? { return () }
+    if a.taken {
+        if p.op == .Create {
+            // The owner had the same link already: one of our two rows goes when the whole project comes.
+            let key = place(p.table, a.sid)
+            if c.sid_map.contains(key) { c.seq = 0 }
+            let _ = c.sid_map.insert(key, p.local_sid.clone())
+        }
+        let _ = store.delete<planner.share.PendingChange>(sid_of(p))?
+        let _ = store.set(c)?
+        return ()
+    }
+    put_back(mut c, p, title_in(if p.before.len() > 0 { p.before.clone() } else { p.fields.clone() }), a.reason, a.gone)?
+    let _ = store.set(c)?
+}
+
+priv fn put_back(mut c: planner.share.SharedCopy, p: planner.share.PendingChange, title: str, reason: str, gone: bool) needs { sql.Db, store.Place, std.sys.Clock } fails { rpcbin.Fault } {
+    let _ = store.delete<planner.share.PendingChange>(sid_of(p))?
+    // What else was done to a row that is not there has nothing to stand on.
+    if gone || p.op == .Create { for x in pending_of(c.project_sid)? { if x.local_sid == p.local_sid && x.table == p.table { let _ = store.delete<planner.share.PendingChange>(sid_of(x))? } } }
+    match p.table {
+        .Project => put_row_back<planner.project.Project>(mut c, p, gone)?,
+        .Members => put_row_back<planner.project.Member>(mut c, p, gone)?,
+        .Beneficiaries => put_row_back<planner.project.Beneficiary>(mut c, p, gone)?,
+        .Measures => put_row_back<planner.project.Measure>(mut c, p, gone)?,
+        .Swots => put_row_back<planner.plan.Swot>(mut c, p, gone)?,
+        .Milestones => put_row_back<planner.plan.Milestone>(mut c, p, gone)?,
+        .Requirements => put_row_back<planner.plan.Requirement>(mut c, p, gone)?,
+        .Deliverables => put_row_back<planner.plan.Deliverable>(mut c, p, gone)?,
+        .Boards => put_row_back<planner.board.Board>(mut c, p, gone)?,
+        .Cards => put_row_back<planner.board.Card>(mut c, p, gone)?,
+        .Resources => put_row_back<planner.resource.Resource>(mut c, p, gone)?,
+        .Bookings => put_row_back<planner.resource.Booking>(mut c, p, gone)?,
+        .CostCenters => put_row_back<planner.money.CostCenter>(mut c, p, gone)?,
+        .RevenueCenters => put_row_back<planner.money.RevenueCenter>(mut c, p, gone)?,
+        .Entries => put_row_back<planner.money.Entry>(mut c, p, gone)?,
+        .CurrencyRates => put_row_back<planner.money.CurrencyRate>(mut c, p, gone)?,
+        .CodeLinks => put_row_back<planner.code.CodeLink>(mut c, p, gone)?,
+        .Links => put_row_back<planner.plan.Link>(mut c, p, gone)?,
+        .Notes => put_row_back<planner.plan.Note>(mut c, p, gone)?,
+        .Decisions => put_row_back<planner.project.Decision>(mut c, p, gone)?,
+        .FocusSessions => put_row_back<planner.project.FocusSession>(mut c, p, gone)?,
+    }
+    c.seq = 0
+    let _ = store.set(planner.share.ShareRefusal { project_sid: c.project_sid.clone(), table: p.table, local_sid: p.local_sid.clone(), title: title.clone(), reason: reason.clone(), at: at(now()) })?
+}
+
+/// A row that cannot be put back now is put right by the whole project that is asked for next.
+priv fn put_row_back<T: store.Row + store.Rules + store.Obin + std.Clone + std.Storable + std.Json + Part>(mut c: planner.share.SharedCopy, p: planner.share.PendingChange, gone: bool) needs { sql.Db, store.Place, std.sys.Clock } fails { rpcbin.Fault } {
+    let sid = p.local_sid.clone()
+    if p.op == .Create || gone { let _ = store.delete<T>(sid) ?? false; return () }
+    if p.op == .Delete {
+        let x: T = row_from<T>(p.before)?
+        Part.move_to(mut x, c.project_sid)
+        let there = theirs(c, p.table, sid)
+        let new: str = store.set<T>(x) catch { rpcbin.Fault { .. } => return () }
+        if there.len() > 0 { let _ = c.sid_map.insert(place(p.table, there), new) }
+        return ()
+    }
+    if !store.exists<T>(sid)? { return () }
+    let waiting = pending_of(c.project_sid)?
+    let _ = store.set<T>(row_from<T>(with_ours(p.before, mut waiting, p.table, sid)?)?) ?? ""
+}
+
+/// `base`, with the changes over it that still wait for the owner. Each of those learns what is below it now.
+priv fn with_ours(base: str, mut waiting: Vec<planner.share.PendingChange>, table: planner.share.ShareTable, sid: str) -> str needs { sql.Db, store.Place, std.sys.Clock } fails { rpcbin.Fault } {
+    let row = base.clone()
+    for i in 0..waiting.len() {
+        if waiting[i].table != table || waiting[i].local_sid != sid || waiting[i].op != .Set { continue }
+        waiting[i].before = row.clone()
+        let _ = store.set(waiting[i].clone())?
+        row = try { merged(row, waiting[i].fields, fields_in(waiting[i].fields)?)? } catch { e => fail bad_row(e) }
+    }
+    row
+}
+
+/// The owner was not reached for a week: what is older is undone, the newest first.
+pub fn undo_old(copy: str) needs { sql.Db, store.Place, std.sys.Clock } fails { rpcbin.Fault } {
+    let .Some(c) = store.find<planner.share.SharedCopy>(copy)? else { return () }
+    let all = pending_of(c.project_sid)?
+    let any = false
+    for i in 0..all.len() {
+        let p = all[all.len() - 1 - i].clone()
+        if now() - p.sent_at.secs <= GIVE_UP || !store.exists<planner.share.PendingChange>(sid_of(p))? { continue }
+        let title = title_in(if p.before.len() > 0 { p.before.clone() } else { p.fields.clone() })
+        put_back(mut c, p, "", "Your change ${if title.len() == 0 { "" } else { "to $title " }}didn't reach ${shown_owner(c)}; it was undone.", false)?
+        any = true
+    }
+    if any { let _ = store.set(c)? }
+}
+
+// ── what the owner has ───────────────────────────────────────────────────
+
+/// Puts in what the owner gave for a copy that had `have`. Gives false when the copy is not there any more, or went on.
+pub fn put_in(copy: str, have: u64, got: planner.guest.Changes) -> bool needs { sql.Db, store.Place, std.sys.Clock, std.sys.Stdio } fails { rpcbin.Fault } {
+    let .Some(c) = store.find<planner.share.SharedCopy>(copy)? else { return false }
+    if c.state == .Ended || c.seq != have { return false }
+    c.role = got.role
+    if got.member_sid.len() > 0 { c.owner_member_sid = got.member_sid.clone() }
+    c.owner_row_sid = got.owner_sid.clone()
+    if got.owner_name.len() > 0 { c.owner_name = got.owner_name.clone() }
+    let waiting = pending_of(c.project_sid)?
+    if got.whole { put_all(mut c, read(got.data) catch { e => fail bad_row(e) }, mut waiting)?; c.seq = got.seq } else {
+        for u in got.updates {
+            if u.seq != c.seq + 1 { break }
+            put_one(mut c, u, mut waiting)?
+            c.seq = u.seq
+        }
+    }
+    name_me(c)?
+    let time = at(now())
+    c.state = .Active
+    c.synced_at = .Some(time)
+    // `project_changed` came while we asked: this answer can be from before it.
+    if c.asked_at is .Some(_) { c.behind_since = .None; c.asked_at = .Some(time) }
+    let _ = store.set(c)?
+    true
+}
+
+/// My own row in a copy has my person, which does not travel: with it the planner finds what is mine.
+priv fn name_me(c: planner.share.SharedCopy) needs { sql.Db, store.Place, std.sys.Clock } fails { rpcbin.Fault } {
+    let .Some(sid) = c.sid_map.lookup(place(.Members, c.owner_member_sid)) else { return () }
+    let .Some(m) = store.find<planner.project.Member>(sid)? else { return () }
+    let me = my_person(c)?
+    if me.len() > 0 && m.person != me { m.person = me; let _ = store.set(m)? }
+}
+
+priv fn my_person(c: planner.share.SharedCopy) -> str needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    if c.invite_sid.len() > 0 && store.find<planner.peers.InvitationIn>(c.invite_sid)? is .Some(i) { std.text.lower(i.person) } else { "" }
+}
+
+/// Two projects here never have one name, and the owner does not know ours.
+priv fn own_name(name: str, sid: str) -> str needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    let taken: Set<str> = Set.new()
+    for p in store.all<planner.project.Project>()? { if sid_of(p) != sid { let _ = taken.insert(std.text.lower(p.name)) } }
+    let out = name.clone()
+    let n: u64 = 1
+    while taken.contains(std.text.lower(out)) { n += 1; out = "$name ($n)" }
+    out
+}
+
+priv fn put_one(mut c: planner.share.SharedCopy, u: planner.guest.Update, mut waiting: Vec<planner.share.PendingChange>) needs { sql.Db, store.Place, std.sys.Clock, std.sys.Stdio } fails { rpcbin.Fault } {
+    let n = names_of(c, true)
+    match u.table {
+        .Project => put_project_in(mut c, u, n, mut waiting)?,
+        .Members => put_row_in<planner.project.Member>(mut c, u.row, u.table, u.op, u.sid, n, mut waiting)?,
+        .Beneficiaries => put_row_in<planner.project.Beneficiary>(mut c, u.row, u.table, u.op, u.sid, n, mut waiting)?,
+        .Measures => put_row_in<planner.project.Measure>(mut c, u.row, u.table, u.op, u.sid, n, mut waiting)?,
+        .Swots => put_row_in<planner.plan.Swot>(mut c, u.row, u.table, u.op, u.sid, n, mut waiting)?,
+        .Milestones => put_row_in<planner.plan.Milestone>(mut c, u.row, u.table, u.op, u.sid, n, mut waiting)?,
+        .Requirements => put_row_in<planner.plan.Requirement>(mut c, u.row, u.table, u.op, u.sid, n, mut waiting)?,
+        .Deliverables => put_row_in<planner.plan.Deliverable>(mut c, u.row, u.table, u.op, u.sid, n, mut waiting)?,
+        .Boards => put_row_in<planner.board.Board>(mut c, u.row, u.table, u.op, u.sid, n, mut waiting)?,
+        .Cards => put_row_in<planner.board.Card>(mut c, u.row, u.table, u.op, u.sid, n, mut waiting)?,
+        .Resources => put_row_in<planner.resource.Resource>(mut c, u.row, u.table, u.op, u.sid, n, mut waiting)?,
+        .Bookings => put_row_in<planner.resource.Booking>(mut c, u.row, u.table, u.op, u.sid, n, mut waiting)?,
+        .CostCenters => put_row_in<planner.money.CostCenter>(mut c, u.row, u.table, u.op, u.sid, n, mut waiting)?,
+        .RevenueCenters => put_row_in<planner.money.RevenueCenter>(mut c, u.row, u.table, u.op, u.sid, n, mut waiting)?,
+        .Entries => put_row_in<planner.money.Entry>(mut c, u.row, u.table, u.op, u.sid, n, mut waiting)?,
+        .CurrencyRates => put_row_in<planner.money.CurrencyRate>(mut c, u.row, u.table, u.op, u.sid, n, mut waiting)?,
+        .CodeLinks => put_row_in<planner.code.CodeLink>(mut c, u.row, u.table, u.op, u.sid, n, mut waiting)?,
+        .Links => put_row_in<planner.plan.Link>(mut c, u.row, u.table, u.op, u.sid, n, mut waiting)?,
+        .Notes => put_row_in<planner.plan.Note>(mut c, u.row, u.table, u.op, u.sid, n, mut waiting)?,
+        .Decisions => put_row_in<planner.project.Decision>(mut c, u.row, u.table, u.op, u.sid, n, mut waiting)?,
+        .FocusSessions => put_row_in<planner.project.FocusSession>(mut c, u.row, u.table, u.op, u.sid, n, mut waiting)?,
+    }
+}
+
+priv fn put_project_in(mut c: planner.share.SharedCopy, u: planner.guest.Update, n: Names, mut waiting: Vec<planner.share.PendingChange>) needs { sql.Db, store.Place, std.sys.Clock, std.sys.Stdio } fails { rpcbin.Fault } {
+    if u.op == .Delete { return () }
+    let p: planner.project.Project = row_from<planner.project.Project>(u.row)?
+    c.name = p.name.clone()
+    p.name = own_name(p.name, c.project_sid)?
+    put_row_in<planner.project.Project>(mut c, std.json.encode(p), u.table, u.op, u.sid, n, mut waiting)?
+}
+
+/// A row that this Hero refuses is left out, and said: one row must not keep all the others away.
+priv fn put_row_in<T: store.Row + store.Rules + store.Obin + std.Clone + std.Storable + std.Json + Part>(mut c: planner.share.SharedCopy, row: str, table: planner.share.ShareTable, op: planner.share.ShareOp, sid: str, n: Names, mut waiting: Vec<planner.share.PendingChange>)
+    needs { sql.Db, store.Place, std.sys.Clock, std.sys.Stdio } fails { rpcbin.Fault }
+{
+    try { put_row_as<T>(mut c, row, table, op, sid, n, mut waiting)? } catch { rpcbin.Fault { code, text, .. } => {
+        if code == -32603 { fail rpcbin.Fault { status: 1, code, text } }
+        std.sys.Stdio.eprintln("sharing: ${store.word(table)} $sid of `${c.name}` is left out: $text")
+    } }
+}
+
+priv fn put_row_as<T: store.Row + store.Rules + store.Obin + std.Clone + std.Storable + std.Json + Part>(mut c: planner.share.SharedCopy, row: str, table: planner.share.ShareTable, op: planner.share.ShareOp, sid: str, n: Names, mut waiting: Vec<planner.share.PendingChange>) needs { sql.Db, store.Place, std.sys.Clock } fails { rpcbin.Fault } {
+    let key = place(table, sid)
+    let ours = (c.sid_map.lookup(key) ?? "").clone()
+    if op == .Delete {
+        if ours.len() > 0 { let _ = store.delete<T>(ours)?; let _ = c.sid_map.remove(key) }
+        return ()
+    }
+    let x: T = row_from<T>(row)?
+    Part.move_to(mut x, c.project_sid)
+    Part.rename(mut x, n)
+    let old: Option<T> = if ours.len() > 0 { store.find<T>(ours)? } else { .None }
+    let .Some(w) = old else {
+        // We removed it, and the owner has not heard that yet.
+        for i in 0..waiting.len() { if waiting[i].op == .Delete && waiting[i].table == table && waiting[i].local_sid == ours { waiting[i].before = std.json.encode(x); let _ = store.set(waiting[i].clone())?; return () } }
+        let _ = c.sid_map.insert(key, store.set<T>(x)?)
+        return ()
+    }
+    store.Row.stamp(mut x, ours, store.Row.made_at(w), "")
+    let full = with_ours(std.json.encode(x), mut waiting, table, ours)?
+    if (changed_fields(std.json.encode(w), full) catch { e => fail bad_row(e) }).len() > 0 { let _ = store.set<T>(row_from<T>(full)?)? }
+}
+
+/// First round for the whole project: what we do not have gets a row, which still names nobody.
+priv fn make_missing<T: store.Row + store.Rules + store.Obin + std.Clone + std.Storable + std.Json + Part>(mut c: planner.share.SharedCopy, rows: Vec<T>, table: planner.share.ShareTable, waiting: Vec<planner.share.PendingChange>) needs { sql.Db, store.Place, std.sys.Clock, std.sys.Stdio } fails { rpcbin.Fault } {
+    let nobody = Names { new: Map.new(), left_out: Set.new(), known: false, strict: true }
+    for r in rows {
+        let key = place(table, store.Row.sid(r))
+        let ours = (c.sid_map.lookup(key) ?? "").clone()
+        if ours.len() > 0 && (store.exists<T>(ours)? || waiting.any({ p => p.op == .Delete && p.table == table && p.local_sid == ours })) { continue }
+        let x = r.clone()
+        Part.move_to(mut x, c.project_sid)
+        Part.rename(mut x, nobody)
+        let sid: str = store.set<T>(x) catch { rpcbin.Fault { code, text, .. } => {
+            if code == -32603 { fail rpcbin.Fault { status: 1, code, text } }
+            std.sys.Stdio.eprintln("sharing: $key of `${c.name}` is left out: $text")
+            continue
+        } }
+        let _ = c.sid_map.insert(key, sid)
+    }
+}
+
+priv fn put_table<T: store.Row + store.Rules + store.Obin + std.Clone + std.Storable + std.Json + Part>(mut c: planner.share.SharedCopy, rows: Vec<T>, table: planner.share.ShareTable, n: Names, mut waiting: Vec<planner.share.PendingChange>) needs { sql.Db, store.Place, std.sys.Clock, std.sys.Stdio } fails { rpcbin.Fault } {
+    for r in rows { if c.sid_map.contains(place(table, store.Row.sid(r))) { put_row_in<T>(mut c, std.json.encode(r), table, .Set, store.Row.sid(r), n, mut waiting)? } }
+}
+
+/// Takes away what the owner does not have, but not what we made and the owner has not heard of.
+priv fn drop_others<T: store.Row + store.Obin>(mut c: planner.share.SharedCopy, rows: Vec<T>, table: planner.share.ShareTable, waiting: Vec<planner.share.PendingChange>) needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    let keep: Set<str> = Set.new()
+    for r in rows { let key = place(table, store.Row.sid(r)); let _ = keep.insert(key.clone()); if c.sid_map.lookup(key) is .Some(ours) { let _ = keep.insert("=$ours") } }
+    for p in waiting { if p.op == .Create && p.table == table { let _ = keep.insert("=${p.local_sid}") } }
+    for x in in_project<T>(c.project_sid)? { if !keep.contains("=${store.Row.sid(x)}") { let _ = store.delete<T>(store.Row.sid(x)) ?? false } }
+    let start = place(table, "")
+    let gone: Vec<str> = []
+    for (key, _) in c.sid_map.entries() { if key.starts_with(start) && !keep.contains(key) { gone.push(key.clone()) } }
+    for key in gone { let _ = c.sid_map.remove(key) }
+}
+
+priv fn put_all(mut c: planner.share.SharedCopy, d: ProjectData, mut waiting: Vec<planner.share.PendingChange>) needs { sql.Db, store.Place, std.sys.Clock, std.sys.Stdio } fails { rpcbin.Fault } {
+    let p = d.project.clone()
+    c.name = p.name.clone()
+    p.name = own_name(p.name, c.project_sid)?
+    if c.project_sid.len() == 0 {
+        let one: Vec<planner.project.Project> = [p.clone()]
+        make_missing<planner.project.Project>(mut c, one, .Project, waiting)?
+        c.project_sid = (c.sid_map.lookup(place(.Project, sid_of(p))) ?? "").clone()
+        if c.project_sid.len() == 0 { fail store.refused("the project of ${shown_owner(c)} cannot be kept here") }
+    }
+    make_missing(mut c, d.members, .Members, waiting)?
+    make_missing(mut c, d.beneficiaries, .Beneficiaries, waiting)?
+    make_missing(mut c, d.measures, .Measures, waiting)?
+    make_missing(mut c, d.swots, .Swots, waiting)?
+    make_missing(mut c, d.milestones, .Milestones, waiting)?
+    make_missing(mut c, d.requirements, .Requirements, waiting)?
+    make_missing(mut c, d.deliverables, .Deliverables, waiting)?
+    make_missing(mut c, d.boards, .Boards, waiting)?
+    make_missing(mut c, d.cards, .Cards, waiting)?
+    make_missing(mut c, d.resources, .Resources, waiting)?
+    make_missing(mut c, d.bookings, .Bookings, waiting)?
+    make_missing(mut c, d.cost_centers, .CostCenters, waiting)?
+    make_missing(mut c, d.revenue_centers, .RevenueCenters, waiting)?
+    make_missing(mut c, d.entries, .Entries, waiting)?
+    make_missing(mut c, d.currency_rates, .CurrencyRates, waiting)?
+    make_missing(mut c, d.code_links, .CodeLinks, waiting)?
+    make_missing(mut c, d.links, .Links, waiting)?
+    make_missing(mut c, d.notes, .Notes, waiting)?
+    make_missing(mut c, d.decisions, .Decisions, waiting)?
+    make_missing(mut c, d.focus_sessions, .FocusSessions, waiting)?
+    let n = names_of(c, true)
+    put_table(mut c, d.members, .Members, n, mut waiting)?
+    put_table(mut c, d.beneficiaries, .Beneficiaries, n, mut waiting)?
+    put_table(mut c, d.measures, .Measures, n, mut waiting)?
+    put_table(mut c, d.swots, .Swots, n, mut waiting)?
+    put_table(mut c, d.milestones, .Milestones, n, mut waiting)?
+    put_table(mut c, d.requirements, .Requirements, n, mut waiting)?
+    put_table(mut c, d.deliverables, .Deliverables, n, mut waiting)?
+    put_table(mut c, d.boards, .Boards, n, mut waiting)?
+    put_table(mut c, d.cards, .Cards, n, mut waiting)?
+    put_table(mut c, d.resources, .Resources, n, mut waiting)?
+    put_table(mut c, d.bookings, .Bookings, n, mut waiting)?
+    put_table(mut c, d.cost_centers, .CostCenters, n, mut waiting)?
+    put_table(mut c, d.revenue_centers, .RevenueCenters, n, mut waiting)?
+    put_table(mut c, d.entries, .Entries, n, mut waiting)?
+    put_table(mut c, d.currency_rates, .CurrencyRates, n, mut waiting)?
+    put_table(mut c, d.code_links, .CodeLinks, n, mut waiting)?
+    put_table(mut c, d.links, .Links, n, mut waiting)?
+    put_table(mut c, d.notes, .Notes, n, mut waiting)?
+    put_table(mut c, d.decisions, .Decisions, n, mut waiting)?
+    put_table(mut c, d.focus_sessions, .FocusSessions, n, mut waiting)?
+    let one: Vec<planner.project.Project> = [p]
+    put_table<planner.project.Project>(mut c, one, .Project, n, mut waiting)?
+    // What points at a row goes before that row.
+    drop_others(mut c, d.focus_sessions, .FocusSessions, waiting)?
+    drop_others(mut c, d.decisions, .Decisions, waiting)?
+    drop_others(mut c, d.notes, .Notes, waiting)?
+    drop_others(mut c, d.links, .Links, waiting)?
+    drop_others(mut c, d.code_links, .CodeLinks, waiting)?
+    drop_others(mut c, d.currency_rates, .CurrencyRates, waiting)?
+    drop_others(mut c, d.entries, .Entries, waiting)?
+    drop_others(mut c, d.revenue_centers, .RevenueCenters, waiting)?
+    drop_others(mut c, d.cost_centers, .CostCenters, waiting)?
+    drop_others(mut c, d.bookings, .Bookings, waiting)?
+    drop_others(mut c, d.resources, .Resources, waiting)?
+    drop_others(mut c, d.cards, .Cards, waiting)?
+    drop_others(mut c, d.boards, .Boards, waiting)?
+    drop_others(mut c, d.deliverables, .Deliverables, waiting)?
+    drop_others(mut c, d.requirements, .Requirements, waiting)?
+    drop_others(mut c, d.milestones, .Milestones, waiting)?
+    drop_others(mut c, d.swots, .Swots, waiting)?
+    drop_others(mut c, d.measures, .Measures, waiting)?
+    drop_others(mut c, d.beneficiaries, .Beneficiaries, waiting)?
+    drop_others(mut c, d.members, .Members, waiting)?
+}
+
+// ── one round with the owner ─────────────────────────────────────────────
+
+/// Sends what waits, in order, and then takes what the owner has. `guest` is that of the owner. No transaction is
+/// open here: each step that writes has its own.
+pub fn sync(copy: str) needs { sql.Db, store.Place, std.sys.Clock, std.sys.Stdio, planner.guest.GuestApi } fails { rpcbin.Fault } {
+    let .Some(first) = store.find<planner.share.SharedCopy>(copy)? else { return () }
+    if first.state == .Ended { return () }
+    for p in pending_of(first.project_sid)? {
+        let .Some(c) = store.find<planner.share.SharedCopy>(copy)? else { return () }
+        // It can be gone with one that was refused.
+        if !store.exists<planner.share.PendingChange>(sid_of(p))? { continue }
+        let answer: planner.guest.ChangeAnswer = try {
+            let change = change_for(c, p)?
+            // The owner never had it, or not any more.
+            if p.op != .Create && change.sid.len() == 0 { planner.guest.ChangeAnswer { taken: true, sid: "" } } else { planner.guest.GuestApi.change_put(change)? }
+        } catch { rpcbin.Fault { status, code, text, data } => match code {
+            // Said about this change, not about the way there.
+            -32602 => planner.guest.ChangeAnswer { taken: false, sid: "", reason: "${shown_owner(c)}'s Planner did not take this: $text" },
+            _ => return went_wrong(copy, rpcbin.Fault { status, code, text, data })?,
+        } }
+        try { sql.tx_write() { tx => provide { sql.InTx(tx.id()) } { settle_change(copy, p, answer)? } }? } catch {
+            rpcbin.Fault { status, code, text, data } => fail rpcbin.Fault { status, code, text, data },
+            e => fail store.broken(e),
+        }
+    }
+    // Again while there is more; a copy that changes meanwhile is asked for from where it is then.
+    for _ in 0..100 {
+        let .Some(c) = store.find<planner.share.SharedCopy>(copy)? else { return () }
+        try { sql.tx_write() { tx => provide { sql.InTx(tx.id()) } { asks(copy)? } }? } catch {
+            rpcbin.Fault { status, code, text, data } => fail rpcbin.Fault { status, code, text, data },
+            e => fail store.broken(e),
+        }
+        let got: planner.guest.Changes = try {
+            if c.state == .Joining { planner.guest.GuestApi.project_join(c.owner_project_sid)? } else { planner.guest.GuestApi.project_changes(planner.guest.ChangesAsk { project_sid: c.owner_project_sid.clone(), have_seq: c.seq })? }
+        } catch { rpcbin.Fault { status, code, text, data } => return went_wrong(copy, rpcbin.Fault { status, code, text, data })? }
+        let put: bool = try { sql.tx_write() { tx => provide { sql.InTx(tx.id()) } { put_in(copy, c.seq, got)? } }? } catch {
+            rpcbin.Fault { status, code, text, data } => fail rpcbin.Fault { status, code, text, data },
+            e => fail store.broken(e),
+        }
+        if put && !got.more { return () }
+    }
+}
+
+/// From here on, what `project_changed` says counts for the next time.
+priv fn asks(copy: str) needs { sql.Db, store.Place, std.sys.Clock } fails { rpcbin.Fault } {
+    if store.find<planner.share.SharedCopy>(copy)? is .Some(c) { c.asked_at = .Some(at(now())); let _ = store.set(c)? }
+}
+
+/// The project is not shared any more: the copy ends. Or the owner is not reached: it is asked again later.
+pub fn went_wrong(copy: str, f: rpcbin.Fault) needs { sql.Db, store.Place, std.sys.Clock } fails { rpcbin.Fault } {
+    try { sql.tx_write() { tx => provide { sql.InTx(tx.id()) } { not_in_step(copy, f)? } }? } catch {
+        rpcbin.Fault { status, code, text, data } => fail rpcbin.Fault { status, code, text, data },
+        e => fail store.broken(e),
+    }
+}
+
+priv fn not_in_step(copy: str, f: rpcbin.Fault) needs { sql.Db, store.Place, std.sys.Clock } fails { rpcbin.Fault } {
+    let .Some(c) = store.find<planner.share.SharedCopy>(copy)? else { return () }
+    if c.state == .Ended { return () }
+    let time = at(now())
+    if why_not_shared(f) is .Some(why) { ends(mut c, if why == .None { .Deleted } else { why })? } else {
+        c.asked_at = .Some(time)
+        if c.behind_since is .None { c.behind_since = .Some(time) }
+        if c.state == .Active { c.state = .Behind }
+    }
+    let _ = store.set(c)?
+    undo_old(copy)?
+}

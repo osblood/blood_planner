@@ -1,0 +1,19 @@
+# hero_planner.guest — the only domain that other Heroes can call. Nothing is stored in it.
+
+service GuestService {
+  version:     "0.1.0"
+  description: "What the planners of other Heroes can do here: share a project, and keep its copies in step. The router proves who calls."
+  auth:        enforced
+
+  # ── to somebody who is invited ───────────────────────────────────────────
+  invite_put(invite: Invite)          -> bool         error: NotAccepted  @auth(public)            # again=the newest counts
+  invite_withdraw(project_sid: str)   -> bool                             @auth(public)            # false=not there
+  project_changed(project_sid: str)   -> bool                             @auth(public)            # ask project_changes; false=no copy here
+
+  # ── to the owner of a project ────────────────────────────────────────────
+  invite_decline(project_sid: str)    -> bool                             @auth(public)            # false=not invited
+  project_join(project_sid: str)      -> Changes      error: NotShared    @auth(public)            # the invited person takes part from now
+  project_changes(ask: ChangesAsk)    -> Changes      error: NotShared    @auth(public) @readonly
+  change_put(change: Change)          -> ChangeAnswer error: NotShared    @auth(public)
+  project_leave(project_sid: str)     -> bool                             @auth(public)            # false=took no part
+}

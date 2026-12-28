@@ -21,6 +21,21 @@ pub fn open_at(name: str, who: str) -> rpcbin.Peer needs { Router, std.sys.Net }
     rpcbin.Peer { r#service: name.clone(), path: beside(router.path, name), session: opened.rpc_session.bytes }
 }
 
+/// How long one call to another Hero may take.
+pub const PATIENCE_MS: i64 = 8000
+
+/// Where the router puts a service of another Hero: `<sockets>/<first 16 digits of its key>/<service>/rpc_bin.sock`.
+priv fn far(router: str, hero: str) -> str { router.replace("/local/hero_router/", "/${hero[0..16]}/$NAME/") }
+
+/// A session at the planner of another Hero. The router there proves who we are, and decides first whether we may call at all.
+pub fn open_at_hero(hero: str) -> rpcbin.Peer needs { Router, std.sys.Net } fails { rpcbin.Fault } {
+    let router = Router.peer()
+    if hero.len() != 64 { fail store.refused("`$hero` is no Hero") }
+    let ask = rpcbin.LocalSession { r#service: NAME, hero: .Some(hero.clone()), clients: [rpcbin.ClientVersion { r#service: NAME, commit: rpcbin.Bin { bytes: [] } }] }
+    let opened = provide { rpcbin.Sessions.Remote(router) } { rpcbin.Sessions.session_open_local(ask)? }
+    rpcbin.Peer { r#service: NAME, path: far(router.path, hero), session: opened.rpc_session.bytes }
+}
+
 pub fn close_at(peer: rpcbin.Peer) needs { Router, std.sys.Net } {
     let router = Router.peer()
     let _ = provide { rpcbin.Sessions.Remote(router) } { rpcbin.Sessions.session_close(rpcbin.Bin { bytes: peer.session.clone() }) ?? false }
@@ -33,4 +48,9 @@ pub fn late(name: str) -> rpcbin.Fault { rpcbin.Fault { status: 8, code: -32058,
 
 test "a service is looked for beside the router" {
     assert beside("/x/sockets/local/hero_router/rpc_bin.sock", "hero_foundry") == "/x/sockets/local/hero_foundry/rpc_bin.sock"
+}
+
+test "another Hero has a folder of its own beside ours" {
+    let hero = "ab12".repeat(16)
+    assert far("/x/sockets/local/hero_router/rpc_bin.sock", hero) == "/x/sockets/ab12ab12ab12ab12/$NAME/rpc_bin.sock"
 }

@@ -1,0 +1,50 @@
+/// Who the person of this Hero lets in: the address book of blood_communicator.
+namespace planner
+
+priv const COMMUNICATOR: str = "blood_communicator"
+
+pub shareable service Friends {
+    /// The name of the allowed contact at that Hero, with that person when one is given. Nothing when there is none.
+    fn name_of(router_key: str, user_key: str) -> Option<str> fails { rpcbin.Fault }
+}
+
+pub layer Friends.Asked: Friends needs { std.sys.Net, std.tasks.Tasks, Router } {
+    fn name_of(router_key: str, user_key: str) -> Option<str> fails { rpcbin.Fault } {
+        let all: Vec<planner.communicator.Contact> = try { with_timeout(std.time.millis(PATIENCE_MS)) {
+            let p = open_at(COMMUNICATOR, "")?
+            defer { close_at(p) }
+            provide { planner.communicator.Contacts.Remote(p) } { planner.communicator.Contacts.contact_search(planner.communicator.ContactSearchReq {})? }
+        } } catch {
+            std.tasks.Timeout => fail late("your Communicator"),
+            rpcbin.Fault { status, code, text, data } => fail rpcbin.Fault { status, code, text, data },
+        }
+        friend_in(all, router_key, user_key)
+    }
+}
+
+/// For a test: everybody with this name is a contact, and nobody when it is "".
+pub layer Friends.All(name: str): Friends { fn name_of(router_key: str, user_key: str) -> Option<str> fails { rpcbin.Fault } { if name.len() == 0 { .None } else { .Some(name.clone()) } } }
+
+/// Somebody blocked is no friend, also when there is another contact with the same keys.
+priv fn friend_in(all: Vec<planner.communicator.Contact>, router_key: str, user_key: str) -> Option<str> {
+    let found: Option<str> = .None
+    for c in all {
+        if c.trashed || std.text.lower(c.router_key) != router_key { continue }
+        if c.user_key.len() > 0 && user_key.len() > 0 && std.text.lower(c.user_key) != user_key { continue }
+        if c.trust == .Blocked { return .None }
+        if c.trust == .Allowed { found = .Some(c.display_name.clone()) }
+    }
+    found
+}
+
+test "a friend is an allowed contact at that Hero, and never one who is blocked" {
+    let a = planner.communicator.Contact { display_name: "Bo", router_key: "aa", trust: .Allowed }
+    assert friend_in([a.clone()], "aa", "u1") is .Some("Bo")
+    assert friend_in([a.clone()], "bb", "") is .None
+    let b = a.clone()
+    b.trust = .Blocked
+    assert friend_in([a.clone(), b], "aa", "") is .None
+    let c = a.clone()
+    c.user_key = "u2"
+    assert friend_in([c.clone()], "aa", "u1") is .None && friend_in([c], "aa", "u2") is .Some("Bo")
+}

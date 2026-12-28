@@ -8,6 +8,7 @@
 ///     compat meta SERVICE            asks for its hash, its methods and its files, and looks whether they belong together
 ///     compat leave SERVICE           makes the demo project and some rows, and leaves them
 ///     compat others SERVICE [PLANNER]   asks what needs Foundry and hero_doc_generator, and compares it with PLANNER
+///     compat sharing SERVICE         shares a project, and plays the other Hero
 ///     compat exports SERVICE         prints everything that the service has
 namespace compat
 
@@ -109,13 +110,14 @@ pub fn main() -> u8 {
                 match args[0] {
                     "large" => return large(peer_of(args[1])?)?,
                     "crash" => return crash(peer_of(args[1])?)?,
+                    "sharing" => return sharing(args[1])?,
                     "meta" => return meta(args[1])?,
                     "leave" => return leave(peer_of(args[1])?)?,
                     "exports" => return exports(peer_of(args[1])?)?,
                     _ => (),
                 }
             }
-            std.sys.Stdio.eprintln("compat run SERVICE [fresh] | same FILE FILE | fill SERVICE N | large SERVICE | crash SERVICE | others SERVICE [PLANNER] | meta SERVICE | leave SERVICE | exports SERVICE")
+            std.sys.Stdio.eprintln("compat run SERVICE [fresh] | same FILE FILE | fill SERVICE N | large SERVICE | crash SERVICE | others SERVICE [PLANNER] | sharing SERVICE | meta SERVICE | leave SERVICE | exports SERVICE")
             2
         } catch {
             rpcbin.Fault { text, .. } => { std.sys.Stdio.eprintln(text); 1 },

@@ -1,0 +1,260 @@
+/// Two Heroes, Ann who owns a project and Bob who has a copy, each with a database of its own in memory. Bob calls the
+/// real `guest` of Ann with the keys that the router would prove. Only the network between them is left out.
+namespace planner
+
+priv const ANN: str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+priv const BOB: str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+priv const EVE: str = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+
+priv fn calls(hero: str, person: str) -> rpcbin.SessionInfo { rpcbin.SessionInfo { rpc_session: rpcbin.Bin { bytes: [] }, router_key: if hero.len() == 0 { .None } else { .Some(hero.clone()) }, user_key: if person.len() == 0 { .None } else { .Some(person.clone()) }, ends_at: at(0) } }
+
+priv fn open_test() needs { sql.Db, store.Place, std.sys.Clock, std.sys.Stdio } fails { rpcbin.Fault, sql.Error } { store.make_tables()?; open_all()? }
+
+/// What Ann does on her Hero, each as a call of the server does it. `m` is a milestone.
+service AnnDoes {
+    fn invites_bob(role: planner.project.MemberRole) -> (str, str) fails { rpcbin.Fault }
+    fn has() -> Vec<planner.plan.Milestone> fails { rpcbin.Fault }
+    fn writes(m: planner.plan.Milestone) -> str fails { rpcbin.Fault }
+    fn removes(sid: str) fails { rpcbin.Fault }
+    fn puts_bob(role: planner.project.MemberRole, state: planner.project.MemberState) fails { rpcbin.Fault }
+    fn bob() -> planner.project.Member fails { rpcbin.Fault }
+    fn forgets_log() fails { rpcbin.Fault }
+    fn drops_project() fails { rpcbin.Fault }
+    fn must_tell() -> Vec<planner.peers.TellingKind> fails { rpcbin.Fault }
+}
+
+priv fn anns() -> str needs { sql.Db, store.Place } fails { rpcbin.Fault } { store.all<planner.share.Share>()?[0].project_sid.clone() }
+priv fn bobs_row() -> planner.project.Member needs { sql.Db, store.Place } fails { rpcbin.Fault } { let all = [m.clone() for m in store.all<planner.project.Member>()? if m.address.len() > 0]; all[0].clone() }
+
+layer AnnDoes.Live: AnnDoes needs { sql.Db, store.Place, std.sys.Clock, std.sys.Random } {
+    fn invites_bob(role: planner.project.MemberRole) -> (str, str) fails { rpcbin.Fault } {
+        provide { rpcbin.Caller.Is(calls("", "ann")) } {
+            let p = sid_of(provide { planner.project.ProjectApi.Live } { planner.project.ProjectApi.project_create(planner.project.ProjectCreateReq { name: "Shop", lead: planner.project.MemberSpec { name: "Ann" } })? })
+            let _ = store.set(planner.plan.Milestone { project_sid: p.clone(), code: "M1", title: "open", owner_sid: sid_of(in_project<planner.project.Member>(p)?[0]) })?
+            let m = invite(planner.share.ShareInviteReq { project_sid: p.clone(), role }, Asked { hero: BOB, address: "bob@$BOB", name: "Bob" })?
+            (p, sid_of(m))
+        }
+    }
+    fn has() -> Vec<planner.plan.Milestone> fails { rpcbin.Fault } { in_project<planner.plan.Milestone>(anns()?)? }
+    fn writes(m: planner.plan.Milestone) -> str fails { rpcbin.Fault } { let seen = look_before()?; let x = m.clone(); if x.sid is .None { x.project_sid = anns()? }; let sid = store.sent(x)?; note_writes(seen, "", "")?; sid }
+    fn removes(sid: str) fails { rpcbin.Fault } { let seen = look_before()?; let _ = store.delete<planner.plan.Milestone>(sid)?; note_writes(seen, "", "")? }
+    fn puts_bob(role: planner.project.MemberRole, state: planner.project.MemberState) fails { rpcbin.Fault } { let seen = look_before()?; let m = bobs_row()?; m.role = role; m.state = state; let _ = store.set(m)?; note_writes(seen, "", "")? }
+    fn bob() -> planner.project.Member fails { rpcbin.Fault } { bobs_row()? }
+    fn forgets_log() fails { rpcbin.Fault } { for c in changes_of(anns()?)? { let _ = store.delete<planner.share.ShareChange>(sid_of(c))? } }
+    fn drops_project() fails { rpcbin.Fault } { let seen = look_before()?; let _ = remove_project(anns()?)?; note_writes(seen, "", "")?; assert store.all<planner.share.Share>()?.len() == 0 && store.all<planner.share.ShareChange>()?.len() == 0 }
+    fn must_tell() -> Vec<planner.peers.TellingKind> fails { rpcbin.Fault } { [t.kind for t in store.all<planner.peers.Telling>()?] }
+}
+
+// ── what Bob does on his ─────────────────────────────────────────────────
+
+/// Bob is asked and joins, and has the copy.
+priv fn bob_joins(role: planner.project.MemberRole) -> planner.share.SharedCopy needs { sql.Db, store.Place, std.sys.Clock, std.sys.Stdio, planner.guest.GuestApi, AnnDoes } fails { rpcbin.Fault, sql.Error } {
+    open_test()?
+    let (project, member) = AnnDoes.invites_bob(role)?
+    provide { rpcbin.Caller.Is(calls(ANN, "ann")) } { invited(planner.guest.Invite { project_sid: project.clone(), member_sid: member, person: "bob", project_name: "Shop", owner_name: "Ann", role }, ANN, "Annie")? }
+    let i = store.all<planner.peers.InvitationIn>()?[0].clone()
+    let copy = join(my_invitation(i.sid ?? "", "bob")?, "bob")?
+    assert join(my_invitation(i.sid ?? "", "bob")?, "bob")? == copy
+    sync(copy)?
+    the_copy()?
+}
+
+priv fn the_copy() -> planner.share.SharedCopy needs { sql.Db, store.Place } fails { rpcbin.Fault } { store.all<planner.share.SharedCopy>()?[0].clone() }
+priv fn mine() -> Vec<planner.plan.Milestone> needs { sql.Db, store.Place } fails { rpcbin.Fault } { in_project<planner.plan.Milestone>(the_copy()?.project_sid)? }
+priv fn waiting() -> Vec<planner.share.PendingChange> needs { sql.Db, store.Place } fails { rpcbin.Fault } { pending_of(the_copy()?.project_sid)? }
+priv fn refusals() -> Vec<planner.share.ShareRefusal> needs { sql.Db, store.Place } fails { rpcbin.Fault } { store.all<planner.share.ShareRefusal>()? }
+
+/// As a call of the server does it: all in one transaction, which a refusal undoes.
+priv fn bob_writes(m: planner.plan.Milestone) -> str needs { sql.Db, store.Place, std.sys.Clock, std.sys.Random } fails { rpcbin.Fault } {
+    try { sql.tx_write() { tx => provide { sql.InTx(tx.id()) } { let seen = look_before()?; let sid = store.sent(m)?; note_writes(seen, "", "")?; sid } }? } catch { rpcbin.Fault { status, code, text, data } => fail rpcbin.Fault { status, code, text, data }, e => fail store.broken(e) }
+}
+priv fn bob_removes(sid: str) needs { sql.Db, store.Place, std.sys.Clock, std.sys.Random } fails { rpcbin.Fault } { let seen = look_before()?; let _ = store.delete<planner.plan.Milestone>(sid)?; note_writes(seen, "", "")? }
+priv fn said(r: Result<str, rpcbin.Fault>) -> str { match r { .Ok(_) => "", .Err(rpcbin.Fault { text, .. }) => text.clone() } }
+priv fn titled(all: Vec<planner.plan.Milestone>, title: str) -> planner.plan.Milestone { all.find({ m => m.title == title }) ?? planner.plan.Milestone { project_sid: "", owner_sid: "", title: "there is no $title" } }
+
+test "a copy has all rows under sids of its own, and edits go both ways" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Capture, sql.sqlite.Memory, store.Place.Is(CONTRACT, 0) } {
+        open_test()?
+        provide { AnnDoes.Live, rpcbin.Caller.Is(calls(BOB, "bob")), Friends.All("Bob"), planner.guest.GuestApi.Live } { both_ways()? }
+    }
+}
+
+priv fn both_ways() needs { std.sys.Clock, std.sys.Random, std.sys.Stdio, planner.guest.GuestApi, AnnDoes } fails { rpcbin.Fault, sql.Error } {
+    provide { sql.sqlite.Memory, store.Place.Is(CONTRACT, 0) } {
+        // So the sids of the two Heroes are not the same by luck.
+        store.make_tables()?
+        open_all()?
+        for i in 0..3 { let p = store.set(planner.project.Project { name: if i == 0 { "Shop" } else { "own $i" }, purpose: planner.project.Purpose {}, focus: planner.project.Focus {}, thresholds: planner.project.Thresholds {} })?; let _ = store.set(planner.plan.Milestone { project_sid: p, title: "own", owner_sid: "" })? }
+        let c = bob_joins(.Member)?
+        assert c.state == .Active && c.name == "Shop" && shown_owner(c) == "Annie"
+        // Bob has a Shop of his own already.
+        assert get_project(c.project_sid)?.name == "Shop (2)"
+        let people = in_project<planner.project.Member>(c.project_sid)?
+        assert people.len() == 2 && people.all({ m => m.address.len() == 0 }) && people.any({ m => m.person == "bob" })
+        let ann = people.find({ m => m.name == "Ann" }) ?? people[0].clone()
+        assert mine()?.len() == 1 && mine()?[0].owner_sid == sid_of(ann)
+        assert AnnDoes.bob()?.state == .Active
+
+        // Bob changes one field, makes a row that names his other new row's owner, and Ann gets both.
+        let m = mine()?[0].clone()
+        m.title = "open the shop"
+        let _ = bob_writes(m)?
+        let made = bob_writes(planner.plan.Milestone { project_sid: c.project_sid.clone(), code: "M1", title: "close", owner_sid: sid_of(ann) })?
+        assert waiting()?.len() == 2 && waiting()?[0].fields == "{\"title\":\"open the shop\"}"
+        sync(sid_of(c))?
+        assert waiting()?.len() == 0 && refusals()?.len() == 0
+        let hers = AnnDoes.has()?
+        assert hers.len() == 2 && titled(hers, "open the shop").code == "M1"
+        // The code was used already: Ann gave the next one, and Bob has it too.
+        assert titled(hers, "close").code == "M2" && titled(hers, "close").owner_sid == titled(hers, "open the shop").owner_sid
+        assert store.get<planner.plan.Milestone>(made)?.code == "M2"
+
+        // Ann changes, makes and removes.
+        let h = titled(hers, "close")
+        h.title = "never close"
+        let _ = AnnDoes.writes(h)?
+        let _ = AnnDoes.writes(planner.plan.Milestone { project_sid: "", title: "third", owner_sid: "" })?
+        AnnDoes.removes(sid_of(titled(hers, "open the shop")))?
+        assert AnnDoes.must_tell()?.contains(.Changed)
+        sync(sid_of(c))?
+        let now_mine = mine()?
+        assert now_mine.len() == 2 && sid_of(titled(now_mine, "never close")) == made && titled(now_mine, "third").sid is .Some(_)
+        // His own rows were never touched.
+        assert store.all<planner.plan.Milestone>()?.len() == 5
+
+        // Nothing new: nothing changes. And from a log that does not reach back, all of it comes.
+        let seq = the_copy()?.seq
+        sync(sid_of(c))?
+        assert the_copy()?.seq == seq
+        let t = titled(AnnDoes.has()?, "third")
+        t.title = "3rd"
+        let _ = AnnDoes.writes(t)?
+        AnnDoes.forgets_log()?
+        sync(sid_of(c))?
+        assert titled(mine()?, "3rd").sid is .Some(_) && mine()?.len() == 2 && sid_of(titled(mine()?, "never close")) == made
+
+        // He removes the one, and what he does not know of is no matter.
+        bob_removes(made)?
+        AnnDoes.removes(sid_of(titled(AnnDoes.has()?, "never close")))?
+        sync(sid_of(c))?
+        assert waiting()?.len() == 0 && refusals()?.len() == 0 && AnnDoes.has()?.len() == 1 && mine()?.len() == 1
+    }
+}
+
+test "what still waits stays on top, and what the owner refuses is put back with the reason" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Capture, sql.sqlite.Memory, store.Place.Is(CONTRACT, 0) } {
+        open_test()?
+        provide { AnnDoes.Live, rpcbin.Caller.Is(calls(BOB, "")), Friends.All("Bob"), planner.guest.GuestApi.Live } { on_top()? }
+    }
+}
+
+priv fn on_top() needs { std.sys.Clock, std.sys.Random, std.sys.Stdio, planner.guest.GuestApi, AnnDoes } fails { rpcbin.Fault, sql.Error } {
+    provide { sql.sqlite.Memory, store.Place.Is(CONTRACT, 0) } {
+        let c = bob_joins(.Member)?
+        let copy = sid_of(c)
+        // Ann changes the title and the notes; Bob changed the title too, and has not sent it.
+        let m = mine()?[0].clone()
+        m.title = "bob"
+        let _ = bob_writes(m)?
+        let h = AnnDoes.has()?[0].clone()
+        h.title = "ann"
+        h.code = "M9"
+        let _ = AnnDoes.writes(h)?
+        let got = planner.guest.GuestApi.project_changes(planner.guest.ChangesAsk { project_sid: c.owner_project_sid.clone(), have_seq: c.seq })?
+        assert !got.whole && put_in(copy, c.seq, got)?
+        assert mine()?[0].title == "bob" && mine()?[0].code == "M9" && waiting()?[0].before.contains("\"ann\"")
+
+        // As a viewer he may send nothing, and it is put back as Ann has it.
+        AnnDoes.puts_bob(.Viewer, .Active)?
+        sync(copy)?
+        assert waiting()?.len() == 0 && mine()?[0].title == "ann" && the_copy()?.role == .Viewer
+        assert refusals()?.len() == 1 && refusals()?[0].reason == "You can only read this project." && refusals()?[0].title == "M9 ann"
+        assert said(try bob_writes(mine()?[0])) == ""
+        let v = mine()?[0].clone()
+        v.title = "no"
+        assert said(try bob_writes(v)) == "You can only read this project."
+        assert mine()?[0].title == "ann"
+
+        // A member does not change the project or the people; a lead does the first.
+        AnnDoes.puts_bob(.Member, .Active)?
+        sync(copy)?
+        assert the_copy()?.role == .Member
+        for (role, table) in [(planner.project.MemberRole.Member, planner.share.ShareTable.Project), (planner.project.MemberRole.Lead, planner.share.ShareTable.Members)] { assert refusal(role, table, "Ann").len() > 0 }
+        assert refusal(.Lead, .Project, "Ann") == ""
+
+        // A row that Ann removed is gone, also with a change of Bob that waits.
+        let gone = mine()?[0].clone()
+        gone.title = "late"
+        let _ = bob_writes(gone)?
+        AnnDoes.removes(sid_of(AnnDoes.has()?[0]))?
+        sync(copy)?
+        assert mine()?.len() == 0 && waiting()?.len() == 0 && refusals()?.any({ r => r.reason == "This was deleted by someone else." })
+
+        // Not reached for a week: undone, and said.
+        let _ = bob_writes(planner.plan.Milestone { project_sid: c.project_sid.clone(), title: "alone", owner_sid: "" })?
+        went_wrong(copy, late("Ann"))?
+        assert the_copy()?.state == .Behind && mine()?.len() == 1
+        let p = waiting()?[0].clone()
+        p.sent_at = at(now() - GIVE_UP - 1)
+        let _ = store.set(p)?
+        went_wrong(copy, late("Ann"))?
+        assert mine()?.len() == 0 && refusals()?.any({ r => r.reason == "Your change to alone didn't reach Annie; it was undone." })
+
+        // The project goes, and the copy can still be read.
+        let _ = AnnDoes.writes(planner.plan.Milestone { project_sid: "", title: "last", owner_sid: "" })?
+        sync(copy)?
+        AnnDoes.drops_project()?
+        assert AnnDoes.must_tell()?.contains(.Changed)
+        sync(copy)?
+        assert the_copy()?.state == .Ended && the_copy()?.ended == .Deleted && mine()?.len() == 1
+        assert said(try bob_writes(mine()?[0])) == ""
+        let e = mine()?[0].clone()
+        e.title = "x"
+        assert said(try bob_writes(e)) == "This project is not shared with you right now, so it can't be changed."
+    }
+}
+
+test "who has no part in a project learns nothing, and who was removed only that" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Capture, sql.sqlite.Memory, store.Place.Is(CONTRACT, 0) } {
+        open_test()?
+        provide { AnnDoes.Live } {
+            let (project, _) = AnnDoes.invites_bob(.Member)?
+            let ask = planner.guest.ChangesAsk { project_sid: project.clone() }
+            for (hero, person) in [(EVE, ""), (EVE, "bob"), (BOB, "eve"), ("", "bob")] {
+                provide { rpcbin.Caller.Is(calls(hero, person)), Friends.All(""), planner.guest.GuestApi.Live } {
+                    assert why(try planner.guest.GuestApi.project_join(project)) is .Some(.Deleted)
+                    assert why(try planner.guest.GuestApi.project_changes(ask)) is .Some(.Deleted)
+                    assert !planner.guest.GuestApi.project_leave(project)? && !planner.guest.GuestApi.invite_decline(project)?
+                    let no: i64 = try { let _ = planner.guest.GuestApi.invite_put(planner.guest.Invite { project_sid: "1", member_sid: "2", role: .Member })?; 0 } catch { rpcbin.Fault { code, .. } => code }
+                    assert no != 0 && store.all<planner.peers.InvitationIn>()?.len() == 0
+                }
+            }
+            provide { rpcbin.Caller.Is(calls(BOB, "bob")), Friends.All(""), planner.guest.GuestApi.Live } {
+                assert planner.guest.GuestApi.project_join(project)?.whole
+                // A row of another project of Ann cannot be reached, nor named.
+                let other = store.set(planner.project.Project { name: "secret", purpose: planner.project.Purpose {}, focus: planner.project.Focus {}, thresholds: planner.project.Thresholds {} })?
+                let hidden = store.set(planner.plan.Milestone { project_sid: other.clone(), title: "secret", owner_sid: "" })?
+                let row = std.json.encode(planner.plan.Milestone { project_sid: other.clone(), title: "mine", owner_sid: "" })
+                let c = planner.guest.Change { project_sid: project.clone(), change_id: "0123456789abcdef", op: .Set, table: .Milestones, sid: hidden.clone(), fields: ["title"], row }
+                assert planner.guest.GuestApi.change_put(c)?.gone && store.get<planner.plan.Milestone>(hidden)?.title == "secret"
+                c.op = .Create
+                c.sid = ""
+                c.table = .Links
+                c.row = std.json.encode(planner.plan.Link { project_sid: other.clone(), from_kind: .Milestone, from_sid: hidden.clone(), rel: .Needs, to_kind: .Milestone, to_sid: hidden })
+                assert !planner.guest.GuestApi.change_put(c)?.taken
+                // The same change twice is done once.
+                c.table = .Milestones
+                c.row = std.json.encode(planner.plan.Milestone { project_sid: other, title: "mine", owner_sid: "" })
+                let first = planner.guest.GuestApi.change_put(c)?
+                assert first.taken && planner.guest.GuestApi.change_put(c)?.sid == first.sid && AnnDoes.has()?.len() == 2
+
+                AnnDoes.puts_bob(.Member, .Removed)?
+                assert why(try planner.guest.GuestApi.project_changes(ask)) is .Some(.Removed)
+                assert why(try planner.guest.GuestApi.project_join(project)) is .Some(.Removed)
+                assert AnnDoes.must_tell()?.contains(.Changed)
+            }
+        }
+    }
+}
+
+priv fn why<T>(r: Result<T, rpcbin.Fault>) -> Option<planner.share.CopyEnd> { match r { .Ok(_) => .None, .Err(rpcbin.Fault { status, code, text, data }) => why_not_shared(rpcbin.Fault { status, code, text: text.clone(), data: data.clone() }) } }

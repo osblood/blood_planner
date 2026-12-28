@@ -58,6 +58,8 @@ run: ## start, every step, many writers, a killed server, a checked file, stop
 	case "$$R" in $(HOME)/hero/var/blood_planner/reports/system/test_others_*) rm -r -- "$$R";; *) echo "no folder of the test: $$R"; exit 1;; esac
 	[ $$good = 0 ]
 	took "the other services"
+	echo "   sharing with another Hero"
+	$(BIN)/compat sharing $(SERVICE); took "sharing"
 	echo "3. $(ROWS) rows by many writers"
 	$(BIN)/compat fill $(SERVICE) $(ROWS); took "rows"
 	echo "4. the server is killed while it writes, and hero_proc starts it again"

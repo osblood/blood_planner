@@ -21,12 +21,41 @@ It needs Blood 0.0.25, and `blood_lib` and `blood_oschema` beside this repo. `ma
 
 `server/gen/` and `lib/` are not in Git: `make gen` and `make libs` bring them.
 
-**Not written yet,** 11 methods: the domain `share`. They answer *not written yet*.
+All methods of hero_planner are written.
 
 **Other services it asks:** Foundry, for the repositories behind a link (only read, at most 4 seconds for a question; when
 it is down a link is *not reachable*), and `hero_doc_generator`, for a report as PDF, DOCX and ebook. Reports stand in
 `~/hero/var/blood_planner/reports/`. The Rust planner asks for the three formats one by one, and the generator of today
 then keeps only the last; this one asks for them in one call, so all three are there.
+
+## Sharing a project with another Hero
+
+What a person sees and does is the domain `share`, the same as in Rust. How the two planners talk is different: **not
+by messages through a Communicator, but by direct calls**, to the domain `guest` of the other planner. So a project is
+shared between two Blood planners, and not with a Rust one.
+
+- The owner's project is the project. Everybody else has a copy, under sids of their own Hero.
+- A change in a copy is kept there at once and sent to the owner, in order. When their Hero is off it waits, up to 7
+  days; then it is undone, and said. What the owner refuses is put back with the reason.
+- The owner keeps a log with a number for each change. A copy asks for what came after its own number; the owner only
+  gives a sign that there is something. So a lost call loses nothing.
+- `guest` is the only domain that another Hero can call. The router proves who that is; a stranger hears the same as
+  for a project that does not exist. Only allowed contacts of `blood_communicator` are invited, on both sides.
+- `guest` and `peers` (invitations, and calls that wait) are the only schemas here that are not from hero_planner.
+
+| Different from Rust | |
+|---|---|
+| `service_message_receive` | takes nothing: it answers `refused` |
+| `share_join` | asks the owner at once, so the project is there when their Hero is |
+| focus sessions, purpose reviews and code links in a copy | work, as far as the role allows; Rust refuses them |
+| a copy that is behind | can still be changed |
+| a copy with the name of a project that is here already | gets ` (2)` behind it |
+
+**To set on hero_router:** strangers get in only when a grant lets them call `guest` of `blood_planner`. Without it an
+invitation waits and nothing arrives.
+
+**Not tried yet:** two real Heroes. The tests play both sides on one. Each write looks at all shared projects before
+and after, about 8 ms with one of some hundred rows; `store` has no place yet to hear of a write.
 
 [From OSchema to Server](docs/blood_planner_tutorial/01_what_you_get.md) is the tutorial: this service, step by step.
 This is research: no Hero runs on it.

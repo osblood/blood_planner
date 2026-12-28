@@ -1,0 +1,40 @@
+# hero_planner.peers — what sharing with other Heroes keeps here, beside the domain share
+
+# withdrawn=the owner took it back
+InvitationState = "pending" | "accepted" | "declined" | "withdrawn"
+
+# invite_put, invite_withdraw, invite_decline, project_leave and project_changed of guest
+TellingKind = "invite" | "withdraw" | "decline" | "leave" | "changed"
+
+# refused=they said no; expired=not reached for 7 days
+TellingState = "waiting" | "refused" | "expired"
+
+# InvitationIn [rootobject]
+# An invitation from another Hero. One per owner and project: the newest.
+InvitationIn = {
+  router_key:   str @nonblank @index      # the Hero of the owner, proven
+  project_sid:  str @nonblank @index      # there
+  user_key:     str                       # the owner; ""=their Hero named nobody
+  member_sid:   str                       # my row there
+  person:       str                       # whom it is for; ""=whoever owns this Hero
+  project_name: str
+  owner_name:   str                       # as the owner says
+  label:        str                       # as my contacts name the owner
+  role:         project:MemberRole
+  state:        InvitationState @index
+  received_at:  otime
+}
+
+# Telling [rootobject]
+# One call that another Hero must still get. It is made from the rows as they are then. Gone when done.
+Telling = {
+  router_key:  str @nonblank @index
+  kind:        TellingKind @index
+  project_sid: str @nonblank @index       # on the Hero of the owner
+  member_sid:  str                        # invite: whose
+  state:       TellingState @index
+  since:       otime
+  attempts:    u32
+  next_at:     otime
+  last_error:  str                        # ""=none
+}
