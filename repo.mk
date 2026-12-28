@@ -7,8 +7,8 @@ COMPAT_CMD      = $(MAKE) --no-print-directory -C compatibility_test
 ##@ blood_planner
 .PHONY: tools memory contract
 tools: gen ## The programs of the tests, in target/: the checker of a file, and the client
-	@blood build --dev planner.check.main -o target/planner_check
-	@blood build --dev compat.main -o target/compat
+	@$(BLOOD) build --dev planner.check.main -o target/planner_check
+	@$(BLOOD) build --dev compat.main -o target/compat
 
 memory: release tools ## How much memory it uses under hero_proc, beside the Rust one
 	@$(MAKE) --no-print-directory -C integration_test memory

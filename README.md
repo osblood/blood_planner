@@ -21,8 +21,12 @@ It needs Blood 0.0.25, and `blood_lib` and `blood_oschema` beside this repo. `ma
 
 `server/gen/` and `lib/` are not in Git: `make gen` and `make libs` bring them.
 
-**Not written yet,** 19 methods that need another service: the domain `share` (11), Foundry repositories and links
-in `code` (6), and building a report file in `report` (2). They answer *not written yet*.
+**Not written yet,** 11 methods: the domain `share`. They answer *not written yet*.
+
+**Other services it asks:** Foundry, for the repositories behind a link (only read, at most 4 seconds for a question; when
+it is down a link is *not reachable*), and `hero_doc_generator`, for a report as PDF, DOCX and ebook. Reports stand in
+`~/hero/var/blood_planner/reports/`. The Rust planner asks for the three formats one by one, and the generator of today
+then keeps only the last; this one asks for them in one call, so all three are there.
 
 [From OSchema to Server](docs/blood_planner_tutorial/01_what_you_get.md) is the tutorial: this service, step by step.
 This is research: no Hero runs on it.

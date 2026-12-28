@@ -1,11 +1,161 @@
 /// What the domain `code` does. This file is yours: `oschema` made it once, and never writes it again.
+/// Foundry is only read, and each question may take four seconds: when it is down, a link is not reachable, and
+/// the page is still there.
 namespace planner.code
 
-pub layer CodeApi.Live: CodeApi {
-    fn foundry_repos() -> std.Vec<FoundryRepo> fails { rpcbin.Fault } { rpcbin.not_made("foundry_repos")? }
-    fn foundry_files(req: FilesReq) -> std.Vec<FileInfo> fails { rpcbin.Fault } { rpcbin.not_made("foundry_files")? }
-    fn foundry_file(req: FileReadReq) -> FileView fails { rpcbin.Fault } { rpcbin.not_made("foundry_file")? }
-    fn code_repos(project_sid: str) -> std.Vec<RepoView> fails { rpcbin.Fault } { rpcbin.not_made("code_repos")? }
-    fn code_item(item: planner.project.ItemRef) -> std.Vec<CodeLinkView> fails { rpcbin.Fault } { rpcbin.not_made("code_item")? }
-    fn code_check(project_sid: str) -> std.Vec<LinkProblem> fails { rpcbin.Fault } { rpcbin.not_made("code_check")? }
+priv const FOUNDRY: str = "hero_foundry"
+priv const MILLIS: i64 = 4000
+
+/// The most of a file that is shown.
+priv const SHOWN: u64 = 4000
+
+pub layer CodeApi.Live: CodeApi needs { sql.Db, store.Place, std.sys.Net, std.tasks.Tasks, planner.Router } {
+    fn foundry_repos() -> std.Vec<FoundryRepo> fails { rpcbin.Fault } {
+        let all: std.Vec<(str, str)> = try { let f = planner.open_at(FOUNDRY, "")?; defer { planner.close_at(f) }; repos(f)? } catch { rpcbin.Fault { .. } => [] }
+        [FoundryRepo { name: name.clone(), description: about.clone(), url: ui_url() } for (name, about) in all]
+    }
+    fn foundry_files(req: FilesReq) -> std.Vec<FileInfo> fails { rpcbin.Fault } {
+        let all: std.Vec<planner.foundry.FileEntry> = try { let f = planner.open_at(FOUNDRY, "")?; defer { planner.close_at(f) }; files(f, req.repo, req.path)? } catch { rpcbin.Fault { text, .. } => fail failed(text) }
+        [FileInfo { path: x.path.clone(), is_dir: x.is_dir, size: x.size } for x in all]
+    }
+    fn foundry_file(req: FileReadReq) -> FileView fails { rpcbin.Fault } {
+        try {
+            let f = planner.open_at(FOUNDRY, "")?
+            defer { planner.close_at(f) }
+            let text = content(f, req.repo, req.path)? ?? "(binary file)"
+            FileView { repo: req.repo.clone(), path: req.path.clone(), content: first_signs(text, SHOWN), last_commit: last_commit(f, req.repo) }
+        } catch { rpcbin.Fault { text, .. } => fail failed(text) }
+    }
+    fn code_repos(project_sid: str) -> std.Vec<RepoView> fails { rpcbin.Fault } {
+        let used: std.Map<str, std.Vec<planner.project.ItemRef>> = std.Map.new()
+        for l in planner.in_project<CodeLink>(project_sid)? {
+            let refs = (used.lookup(l.repo) ?? []).clone()
+            if l.item_kind != .Project && !refs.any({ r => r.sid == l.item_sid && r.kind == l.item_kind }) { refs.push(planner.item(l.item_kind, l.item_sid)) }
+            let _ = used.insert(l.repo.clone(), refs)
+        }
+        let names = [n.clone() for (n, _) in used.entries()]
+        names.sort()
+        let seen = look_at(names)
+        [RepoView {
+            repo: name.clone(), description: seen.describes(name), url: ui_url(), reachable: seen.serves(name), last_commit: seen.commit(name),
+            used_by: (used.lookup(name) ?? []).clone(), issues_known: seen.has_issues(name), open_issues: seen.open(name), closed_issues: seen.closed(name),
+        } for name in names]
+    }
+    fn code_item(item: planner.project.ItemRef) -> std.Vec<CodeLinkView> fails { rpcbin.Fault } {
+        let project = planner.project_of(item)?
+        let links = [l.clone() for l in planner.in_project<CodeLink>(project)? if l.item_kind == item.kind && l.item_sid == item.sid]
+        if links.len() == 0 { return [] }
+        let names: std.Vec<str> = []
+        for l in links { if !names.contains(l.repo) { names.push(l.repo.clone()) } }
+        let seen = look_at(names)
+        [CodeLinkView {
+            link_sid: planner.sid_of(l), repo: l.repo.clone(), milestone: l.milestone.clone(), path: l.path.clone(), issue: l.issue, note: l.note.clone(),
+            reachable: seen.serves(l.repo), last_commit: seen.commit(l.repo), issues_known: seen.has_issues(l.repo),
+        } for l in links]
+    }
+    fn code_check(project_sid: str) -> std.Vec<LinkProblem> fails { rpcbin.Fault } {
+        let links = planner.in_project<CodeLink>(project_sid)?
+        try {
+            let f = planner.open_at(FOUNDRY, "")?
+            defer { planner.close_at(f) }
+            let known = [name.clone() for (name, _) in repos(f)?]
+            let out: std.Vec<LinkProblem> = []
+            for l in links {
+                if !known.contains(l.repo) { out.push(LinkProblem { link_sid: planner.sid_of(l), problem: "Foundry has no repo `${l.repo}`" }) }
+                else if l.path.len() > 0 && !is_in(f, l.repo, l.path) { out.push(LinkProblem { link_sid: planner.sid_of(l), problem: "`${l.path}` is not in ${l.repo}" }) }
+            }
+            out
+        } catch { rpcbin.Fault { text, .. } => [LinkProblem { link_sid: planner.sid_of(l), problem: "cannot be checked: $text" } for l in links] }
+    }
+}
+
+priv fn failed(text: str) -> rpcbin.Fault { rpcbin.Fault { status: 1, code: -32603, text: text.clone() } }
+
+/// The page of Foundry, through the router.
+priv fn ui_url() -> str { "/local/$FOUNDRY/ui" }
+
+/// The first `most` signs of a text. A sign of more bytes is not cut through.
+priv fn first_signs(text: str, most: u64) -> str {
+    let seen: u64 = 0
+    for i in 0..text.len() {
+        // The later bytes of a sign begin with the bits 10.
+        if text.byte(i) & 192 != 128 { if seen == most { return text[0..i].clone() }; seen += 1 }
+    }
+    text.clone()
+}
+
+// Each question is asked by itself, and may take MILLIS.
+
+priv fn repos(f: rpcbin.Peer) -> std.Vec<(str, str)> needs { std.sys.Net, std.tasks.Tasks } fails { rpcbin.Fault } {
+    let all: std.Vec<planner.foundry.RepositoryInfo> = try { with_timeout(std.time.millis(MILLIS)) { provide { planner.foundry.Server.Remote(f) } { planner.foundry.Server.server_list_repositories()? } } } catch { std.tasks.Timeout => fail planner.late("Foundry"), rpcbin.Fault { status, code, text, data } => fail rpcbin.Fault { status, code, text, data } }
+    [(r.name.clone(), if r.shared_by.len() == 0 { "" } else { "shared by ${r.shared_by}" }) for r in all if r.name.len() > 0]
+}
+
+priv fn files(f: rpcbin.Peer, repo: str, folder: str) -> std.Vec<planner.foundry.FileEntry> needs { std.sys.Net, std.tasks.Tasks } fails { rpcbin.Fault } {
+    let req = planner.foundry.ListFilesInput { repo_name: repo.clone(), directory: folder.clone() }
+    try { with_timeout(std.time.millis(MILLIS)) { provide { planner.foundry.Repo.Remote(f) } { planner.foundry.Repo.repo_list_files(req)? } } } catch { std.tasks.Timeout => fail planner.late("Foundry"), rpcbin.Fault { status, code, text, data } => fail rpcbin.Fault { status, code, text, data } }
+}
+
+/// The text of a file; nothing when it is no text.
+priv fn content(f: rpcbin.Peer, repo: str, path: str) -> std.Option<str> needs { std.sys.Net, std.tasks.Tasks } fails { rpcbin.Fault } {
+    let req = planner.foundry.ReadFileInput { repo_name: repo.clone(), path: path.clone() }
+    try { with_timeout(std.time.millis(MILLIS)) { provide { planner.foundry.Repo.Remote(f) } { planner.foundry.Repo.repo_read_file(req)?.content.clone() } } } catch { std.tasks.Timeout => fail planner.late("Foundry"), rpcbin.Fault { status, code, text, data } => fail rpcbin.Fault { status, code, text, data } }
+}
+
+/// The newest commit. Without an answer there is none to show.
+priv fn last_commit(f: rpcbin.Peer, repo: str) -> std.Option<CommitInfo> needs { std.sys.Net, std.tasks.Tasks } {
+    let req = planner.foundry.ListCommitsInput { repo_name: repo.clone(), limit: 1 }
+    let all: std.Vec<planner.foundry.CommitSummary> = try { with_timeout(std.time.millis(MILLIS)) { provide { planner.foundry.Repo.Remote(f) } { planner.foundry.Repo.repo_list_commits(req)? } } } catch { std.tasks.Timeout => [], rpcbin.Fault { .. } => [] }
+    if all.len() == 0 { return .None }
+    .Some(CommitInfo { id: all[0].hash.clone(), message: all[0].message.split("\n")[0].clone(), author: all[0].author.clone(), at: planner.read_time(all[0].timestamp) })
+}
+
+/// A path is there when it can be read, or when it is a folder with something in it.
+priv fn is_in(f: rpcbin.Peer, repo: str, path: str) -> bool needs { std.sys.Net, std.tasks.Tasks } {
+    try { let _ = content(f, repo, path)?; true } catch { rpcbin.Fault { .. } => try { files(f, repo, path)?.len() > 0 } catch { rpcbin.Fault { .. } => false } }
+}
+
+/// Open and closed issues, over every issue project that is kept in the repo.
+priv fn issues_in(f: rpcbin.Peer, repo: str) -> std.Option<(u32, u32)> needs { std.sys.Net, std.tasks.Tasks } {
+    try {
+        let projects: std.Vec<planner.foundry.Project> = with_timeout(std.time.millis(MILLIS)) { provide { planner.foundry.Issues.Remote(f) } { planner.foundry.Issues.project_list()? } }
+        let (open, closed) = (0u32, 0u32)
+        for p in projects {
+            if p.foundry != repo { continue }
+            let all: std.Vec<planner.foundry.Issue> = with_timeout(std.time.millis(MILLIS)) { provide { planner.foundry.Issues.Remote(f) } { planner.foundry.Issues.issue_list(planner.foundry.IssueFilter { project: p.id.clone() })? } }
+            for i in all { if i.status == .Closed { closed += 1 } else { open += 1 } }
+        }
+        .Some((open, closed))
+    } catch { std.tasks.Timeout => .None, rpcbin.Fault { .. } => .None }
+}
+
+/// What Foundry says about some repos.
+priv struct Seen { about: std.Map<str, str>, last: std.Map<str, CommitInfo>, issues: std.Map<str, (u32, u32)> }
+
+priv fn look_at(names: std.Vec<str>) -> Seen needs { std.sys.Net, std.tasks.Tasks, planner.Router } {
+    let s = Seen { about: std.Map.new(), last: std.Map.new(), issues: std.Map.new() }
+    if names.len() == 0 { return s }
+    try {
+        let f = planner.open_at(FOUNDRY, "")?
+        defer { planner.close_at(f) }
+        for (name, about) in repos(f)? { if names.contains(name) { let _ = s.about.insert(name.clone(), about.clone()) } }
+        for name in names {
+            if !s.serves(name) { continue }
+            if last_commit(f, name) is .Some(c) { let _ = s.last.insert(name.clone(), c) }
+            if issues_in(f, name) is .Some(n) { let _ = s.issues.insert(name.clone(), n) }
+        }
+    } catch { rpcbin.Fault { .. } => return s }
+    s
+}
+
+priv fn Seen.serves(s: Seen, repo: str) -> bool { s.about.contains(repo) }
+priv fn Seen.describes(s: Seen, repo: str) -> str { (s.about.lookup(repo) ?? "").clone() }
+priv fn Seen.commit(s: Seen, repo: str) -> std.Option<CommitInfo> { if s.last.lookup(repo) is .Some(c) { .Some(c.clone()) } else { .None } }
+priv fn Seen.has_issues(s: Seen, repo: str) -> bool { s.issues.contains(repo) }
+priv fn Seen.open(s: Seen, repo: str) -> u32 { (s.issues.lookup(repo) ?? (0, 0)).0 }
+priv fn Seen.closed(s: Seen, repo: str) -> u32 { (s.issues.lookup(repo) ?? (0, 0)).1 }
+
+test "a long file is cut between two signs" {
+    assert first_signs("héllo", 2) == "hé"
+    assert first_signs("abc", 5) == "abc"
 }

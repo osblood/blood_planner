@@ -1,0 +1,63 @@
+/// The methods that ask another service of this Hero: Foundry is only read, and hero_doc_generator makes a report.
+namespace compat
+
+priv fn right(what: str, good: bool) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("${if good { "  good " } else { "  WRONG" }} $what")
+    if good { 0 } else { 1 }
+}
+
+/// What `peer` says about Foundry: its repos, the files of the first that has some, and the first text in it.
+priv fn foundry_seen(peer: rpcbin.Peer) -> (str, str, str) needs { std.sys.Net } fails { rpcbin.Fault } {
+    provide { planner.code.CodeApi.Remote(peer) } {
+        let repos = planner.code.CodeApi.foundry_repos()?
+        let out = std.json.encode(repos)
+        for r in repos {
+            let files: Vec<planner.code.FileInfo> = planner.code.CodeApi.foundry_files(planner.code.FilesReq { repo: r.name.clone() }) catch { rpcbin.Fault { text, .. } => { out.push("\n${r.name}: $text"); continue } }
+            out.push("\n${std.json.encode(files)}")
+            for f in files {
+                if f.is_dir || f.size > 100000 { continue }
+                out.push("\n${std.json.encode(planner.code.CodeApi.foundry_file(planner.code.FileReadReq { repo: r.name.clone(), path: f.path.clone() })?)}")
+                return (out, r.name.clone(), f.path.clone())
+            }
+        }
+        (out, "", "")
+    }
+}
+
+/// `beside`: another planner that runs here, and must say the same of Foundry. "" when there is none.
+pub fn others(peer: rpcbin.Peer, beside: Option<rpcbin.Peer>) -> u8 needs { std.sys.Net, std.sys.Stdio, std.sys.Clock } fails { rpcbin.Fault } {
+    let bad: u8 = 0
+    let (seen, repo, path) = foundry_seen(peer)?
+    if beside is .Some(b) { bad |= right("Foundry is the same for both planners, ${seen.len()} bytes", foundry_seen(b)?.0 == seen) }
+    bad |= right("a repo with a file in it: $repo/$path", repo.len() > 0)
+    provide { planner.project.ProjectApi.Remote(peer), planner.code.CodeApi.Remote(peer), planner.code.CodeRows.Remote(peer), planner.plan.PlanRows.Remote(peer), planner.report.ReportApi.Remote(peer) } {
+        let p = planner.project.ProjectApi.project_create(planner.project.ProjectCreateReq { name: "test_ Others ${std.sys.Clock.wall().ns}", lead: planner.project.MemberSpec { name: "Ana" } })?.sid ?? ""
+        let m = planner.plan.PlanRows.milestone_set(planner.plan.Milestone { project_sid: p.clone(), title: "test_ linked", owner_sid: "" })?
+        let link = planner.code.CodeLink { project_sid: p.clone(), item_kind: .Milestone, item_sid: m.clone(), repo: repo.clone(), path: path.clone() }
+        let good = planner.code.CodeRows.code_link_set(link)?
+        link.path = "test_/not/there"
+        let no_file = planner.code.CodeRows.code_link_set(link)?
+        link.repo = "test_no_such_repo"
+        let no_repo = planner.code.CodeRows.code_link_set(link)?
+
+        let repos = planner.code.CodeApi.code_repos(p)?
+        bad |= right("two linked repos, one of them served: ${std.json.encode(repos)}", repos.len() == 2 && repos.any({ r => r.repo == repo && r.reachable && r.last_commit is .Some(_) && r.used_by.len() == 1 }) && repos.any({ r => r.repo != repo && !r.reachable && r.last_commit is .None }))
+        let links = planner.code.CodeApi.code_item(planner.project.ItemRef { kind: .Milestone, sid: m })?
+        bad |= right("three links of the milestone, two in a repo that is served", links.len() == 3 && [l.link_sid.clone() for l in links if l.reachable].len() == 2)
+        let wrong = planner.code.CodeApi.code_check(p)?
+        bad |= right("the two broken links are found: ${std.json.encode(wrong)}", wrong.len() == 2 && wrong.any({ w => w.link_sid == no_file }) && wrong.any({ w => w.link_sid == no_repo }) && !wrong.any({ w => w.link_sid == good }))
+
+        let started = std.sys.Clock.now()
+        let r = planner.report.ReportApi.report_build(planner.report.ReportBuildReq { project_sid: p.clone(), kind: .Full })?
+        bad |= right("a report in ${(std.sys.Clock.now() - started) / 1000000} ms: ${r.ebook_path}, ${r.pdf_path}, ${r.docx_path}", r.ebook_path.len() > 0 && r.pdf_path.len() > 0 && r.docx_path.len() > 0)
+        let pdf = planner.report.ReportApi.report_download(r.pdf_path)?
+        bad |= right("its PDF comes back: ${pdf.filename}, ${pdf.content_base64.len()} signs", pdf.mime_type == "application/pdf" && pdf.content_base64.starts_with("JVBERi"))
+        let outside: i64 = try { let _ = planner.report.ReportApi.report_download("${r.out_path}/../../../../../../blood_planner.sqlite")?; 0 } catch { rpcbin.Fault { code, .. } => code }
+        let gone: i64 = try { let _ = planner.report.ReportApi.report_download("${r.out_path}/none.pdf")?; 0 } catch { rpcbin.Fault { code, .. } => code }
+        bad |= right("no other file can be downloaded: $outside, $gone", (outside == -32602 || outside == -32002) && gone == -32002)
+        let _ = planner.project.ProjectApi.project_remove(p)?
+        // The folder of the report, for the test to take away.
+        say(r.out_path.split("/full/")[0])
+    }
+    bad
+}

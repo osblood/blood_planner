@@ -92,3 +92,51 @@ priv fn money_as(currency: str, v: f64, parts: i64, tail: str) -> str {
     out.push(tail)
     out
 }
+
+priv fn digits(s: str, from: u64, n: u64) -> Option<i64> {
+    if from + n > s.len() { return .None }
+    let v: i64 = 0
+    for i in from..from + n { let c = s.byte(i); if c < '0' || c > '9' { return .None }; v = v * 10 + (c - '0').to_i64() }
+    .Some(v)
+}
+
+/// The day of `2027-01-05`, as seconds.
+priv fn day_in(s: str) -> Option<i64> {
+    if s.len() < 10 || s.byte(4) != '-' || s.byte(7) != '-' { return .None }
+    let (Option.Some(y), Option.Some(m), Option.Some(d)) = (digits(s, 0, 4), digits(s, 5, 2), digits(s, 8, 2)) else { return .None }
+    if m < 1 || m > 12 || d < 1 || d > 31 { return .None }
+    let first = std.time.days_from_civil(std.time.Date { year: y.to_i32(), month: std.time.Month(m.to_u8()), day: 1 })
+    let date = std.time.civil_from_days(first + d - 1)
+    // The 30th of February is no day.
+    if date.month.to_i64() == m { .Some((first + d - 1) * DAY) } else { .None }
+}
+
+/// A moment as another service or a person writes it: RFC 3339, `2027-01-05`, or seconds since 1970. Without a zone,
+/// as Foundry writes it, it is UTC.
+pub fn read_time(text: str) -> Option<rpcbin.Time> {
+    let s = std.text.trim(text)
+    if s.len() > 0 && s.len() < 19 && digits(s, 0, s.len()) is .Some(n) { return .Some(at(n)) }
+    let .Some(day) = day_in(s) else { return .None }
+    if s.len() == 10 { return .Some(at(day)) }
+    if s.len() < 19 || s.byte(13) != ':' || s.byte(16) != ':' { return .None }
+    let (Option.Some(h), Option.Some(m), Option.Some(sec)) = (digits(s, 11, 2), digits(s, 14, 2), digits(s, 17, 2)) else { return .None }
+    let i: u64 = 19
+    if i < s.len() && s.byte(i) == '.' { i += 1; while i < s.len() && digits(s, i, 1) is .Some(_) { i += 1 } }
+    let zone = s[i..s.len()]
+    let away = if zone == "" || zone == "Z" || zone == "z" { 0i64 } else {
+        if zone.len() != 6 || zone.byte(3) != ':' { return .None }
+        let (Option.Some(zh), Option.Some(zm)) = (digits(zone, 1, 2), digits(zone, 4, 2)) else { return .None }
+        let n = zh * 3600 + zm * 60
+        if zone.byte(0) == '-' { -n } else { n }
+    }
+    .Some(at(day + h * 3600 + m * 60 + sec - away))
+}
+
+test "a moment in each way that Foundry or a person writes it" {
+    assert (read_time("2027-01-05T10:00:00Z") ?? at(0)).secs == 1799143200
+    assert (read_time("2027-01-05T12:00:00.123+02:00") ?? at(0)).secs == 1799143200
+    assert (read_time("2027-01-05T10:00:00.751") ?? at(0)).secs == 1799143200
+    assert (read_time(" 2027-01-05 ") ?? at(0)).secs == 1799107200
+    assert (read_time("1799107200") ?? at(0)).secs == 1799107200
+    assert read_time("") is .None && read_time("soon") is .None && read_time("2027-02-30") is .None
+}

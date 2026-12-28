@@ -1,0 +1,36 @@
+/// Calls to the other services of this Hero: who is asked, as whom, and for how long.
+namespace planner
+
+/// The router. A worker may not ask the environment itself where it is.
+pub shareable service Router { fn peer() -> rpcbin.Peer }
+pub layer Router.At(router: rpcbin.Peer): Router { fn peer() -> rpcbin.Peer { router.clone() } }
+
+/// The folder of the data of this service.
+pub shareable service Home { fn folder() -> str }
+pub layer Home.At(path: str): Home { fn folder() -> str { path.clone() } }
+
+/// Where a service listens: beside the router.
+priv fn beside(router: str, name: str) -> str { router.replace("/hero_router/", "/$name/") }
+
+/// A session at service `name`: as the person `who`, or as this Hero itself when that is empty. The router keeps
+/// it for as long as it is used; [[close_at]] ends it at once.
+pub fn open_at(name: str, who: str) -> rpcbin.Peer needs { Router, std.sys.Net } fails { rpcbin.Fault } {
+    let router = Router.peer()
+    let ask = rpcbin.LocalSession { r#service: NAME, clients: [rpcbin.ClientVersion { r#service: name.clone(), commit: rpcbin.Bin { bytes: [] } }], user_key: if who.len() == 0 { .None } else { .Some(who.clone()) } }
+    let opened = provide { rpcbin.Sessions.Remote(router) } { rpcbin.Sessions.session_open_local(ask)? }
+    rpcbin.Peer { r#service: name.clone(), path: beside(router.path, name), session: opened.rpc_session.bytes }
+}
+
+pub fn close_at(peer: rpcbin.Peer) needs { Router, std.sys.Net } {
+    let router = Router.peer()
+    let _ = provide { rpcbin.Sessions.Remote(router) } { rpcbin.Sessions.session_close(rpcbin.Bin { bytes: peer.session.clone() }) ?? false }
+}
+
+/// Whether a service gave no answer at all, which is not the same as an answer that says no.
+pub fn is_down(f: rpcbin.Fault) -> bool { f.status == 8 || f.status == 9 }
+
+pub fn late(name: str) -> rpcbin.Fault { rpcbin.Fault { status: 8, code: -32058, text: "$name did not answer in time" } }
+
+test "a service is looked for beside the router" {
+    assert beside("/x/sockets/local/hero_router/rpc_bin.sock", "hero_foundry") == "/x/sockets/local/hero_foundry/rpc_bin.sock"
+}

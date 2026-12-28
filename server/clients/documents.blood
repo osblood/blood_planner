@@ -1,0 +1,71 @@
+/// hero_doc_generator: only what the planner calls. Taken from what `oschema` makes of its schemas; the id of a method has
+/// the whole shape of its params and its result in it, so take a changed one over whole.
+namespace planner.documents
+
+/// ebook=single-file HTML; epub=EPUB3; markdown=merged
+@derive(rpcbin.Wire, std.Copy, std.Eq, std.Show)
+pub enum OutputFormat {
+    Html,
+    Docx,
+    Pdf,
+    Ebook,
+    Epub,
+    Markdown,
+}
+
+@derive(rpcbin.Wire)
+pub struct GeneratedArtifact {
+    pub output_format: OutputFormat,
+    pub media_type: str = "",
+    pub label: str = "",
+    /// abs, inside destination
+    pub delivered_path: str,
+    /// rel: destination, no ..
+    pub relative_path: str,
+    /// lowercase hex
+    pub digest_sha256: str = "",
+    pub bytes: u64 = 0,
+}
+
+@derive(rpcbin.Wire)
+pub struct DocumentFamily {
+    /// sha256(collection/doc)
+    pub family_id: str,
+    pub collection: str = "",
+    pub doc: str = "",
+    pub source_digest_sha256: str = "",
+    /// sha(source + outputs)
+    pub version: str = "",
+    pub destination: str = "",
+    /// JSON copy inside destination
+    pub manifest_path: str,
+    pub outputs: std.Vec<GeneratedArtifact> = [],
+}
+
+@derive(rpcbin.Wire)
+pub struct GenerateResult {
+    /// always true (errors via RPC)
+    pub success: bool = false,
+    /// abs files written
+    pub paths: std.Vec<str> = [],
+    pub families: std.Vec<DocumentFamily> = [],
+    pub warnings: std.Vec<str> = [],
+}
+
+@derive(rpcbin.Wire)
+pub struct GenerateDocReq {
+    pub collection: str,
+    pub doc: str,
+    /// absolute or ~/…; mkdir if missing
+    pub destination: str = "",
+    /// ?/[]=["html"]
+    pub formats: std.Option<std.Vec<OutputFormat>> = .None,
+    /// ?=$HOME/hero/code
+    pub base_path: std.Option<str> = .None,
+}
+
+@derive(rpcbin.Api)
+@rpcbin.Api(domain: "books")
+pub shareable service Books {
+    fn generate_doc(req: GenerateDocReq) -> GenerateResult fails { rpcbin.Fault }
+}

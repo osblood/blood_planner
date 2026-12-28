@@ -7,6 +7,7 @@
 ///     compat crash SERVICE           writes until the server is killed, and looks what was lost
 ///     compat meta SERVICE            asks for its hash, its methods and its files, and looks whether they belong together
 ///     compat leave SERVICE           makes the demo project and some rows, and leaves them
+///     compat others SERVICE [PLANNER]   asks what needs Foundry and hero_doc_generator, and compares it with PLANNER
 ///     compat exports SERVICE         prints everything that the service has
 namespace compat
 
@@ -103,6 +104,7 @@ pub fn main() -> u8 {
             if args.len() >= 2 && args[0] == "run" { return run(args[1], args.len() > 2 && args[2] == "fresh")? }
             if args.len() >= 3 && args[0] == "same" { return same(args[1], args[2], if args.len() > 3 { args[3].clone() } else { "" })? }
             if args.len() == 3 && args[0] == "fill" { return fill(peer_of(args[1])?, std.text.parse_u64(args[2]) ?? 0)? }
+            if args.len() >= 2 && args[0] == "others" { return others(peer_of(args[1])?, if args.len() > 2 { .Some(peer_of(args[2])?) } else { .None })? }
             if args.len() == 2 {
                 match args[0] {
                     "large" => return large(peer_of(args[1])?)?,
@@ -113,7 +115,7 @@ pub fn main() -> u8 {
                     _ => (),
                 }
             }
-            std.sys.Stdio.eprintln("compat run SERVICE [fresh] | same FILE FILE | fill SERVICE N | large SERVICE | crash SERVICE | meta SERVICE | leave SERVICE | exports SERVICE")
+            std.sys.Stdio.eprintln("compat run SERVICE [fresh] | same FILE FILE | fill SERVICE N | large SERVICE | crash SERVICE | others SERVICE [PLANNER] | meta SERVICE | leave SERVICE | exports SERVICE")
             2
         } catch {
             rpcbin.Fault { text, .. } => { std.sys.Stdio.eprintln(text); 1 },
