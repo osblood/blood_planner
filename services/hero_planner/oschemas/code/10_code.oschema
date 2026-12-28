@@ -1,0 +1,95 @@
+# hero_planner.code — links from plan items to Hero Foundry; Foundry is read live, never written
+
+# CodeLink [rootobject]
+# A plan item built in, specified in, or tracking something in a Foundry repo.
+CodeLink = {
+  project_sid: str @index @ref(project:Project)
+  item_kind:   project:ItemKind
+  item_sid:    str @index
+  repo:        str @nonblank @index
+  milestone:   str                          # Foundry milestone id; ""=whole repo
+  path:        str                          # file or folder; ""=none
+  issue:       u64                          # issue number; 0=none
+  note:        str                          # what the repo does for the item
+}
+
+FoundryRepo = {
+  name:        str
+  description: str
+  url:         str  # Foundry UI route
+}
+
+# Latest commit metadata read from Foundry.
+CommitInfo = {
+  id:      str
+  message: str
+  author:  str
+  at?:     otime
+}
+
+FileInfo = {
+  path:   str
+  is_dir: bool
+  size:   u64
+}
+
+# Linked Foundry repository with live reachability, commit and referencing items.
+RepoView = {
+  repo:           str
+  description:    str
+  url:            str
+  reachable:      bool
+  last_commit?:   CommitInfo
+  used_by:        [project:ItemRef]
+  issues_known:   bool          # Foundry's issue projects in this repo were read
+  open_issues:    u32           # open and in progress, over every issue project in the repo
+  closed_issues:  u32
+}
+
+# One code link of an item, with what Foundry says about its repo now
+CodeLinkView = {
+  link_sid:     str
+  repo:         str
+  milestone:    str
+  path:         str
+  issue:        u64
+  note:         str
+  reachable:    bool         # Foundry answered and serves the repo
+  last_commit?: CommitInfo
+  issues_known: bool         # Foundry's issue projects in this repo were read
+}
+
+LinkProblem = {
+  link_sid: str
+  problem:  str
+}
+
+FilesReq = {
+  repo: str
+  path: str  # ""=root
+}
+
+FileReadReq = {
+  repo: str
+  path: str
+}
+
+# Text excerpt (first 4000 chars) of a file read from Foundry.
+FileView = {
+  repo:        str
+  path:        str
+  content:     str          # first 4000 chars
+  last_commit?: CommitInfo
+}
+
+service CodeService {
+  version:     "0.2.0"
+  description: "Links from plan items to Hero Foundry repos, milestones, files and issues, with live reads from Foundry."
+
+  foundry_repos()                    -> [FoundryRepo] @readonly # every repo Foundry serves; [] when unreachable
+  foundry_files(req: FilesReq)       -> [FileInfo]    @readonly # lists directory entries in a Foundry repo
+  foundry_file(req: FileReadReq)     -> FileView      @readonly # reads up to 4000 chars of one file from a Foundry repo
+  code_repos(project_sid: str)       -> [RepoView]    @readonly # repos linked from the project, read live
+  code_item(item: project:ItemRef)   -> [CodeLinkView] @readonly # the code links of one item, read live
+  code_check(project_sid: str)       -> [LinkProblem] @readonly # verifies every code link in the project against live Foundry repos
+}

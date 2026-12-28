@@ -1,0 +1,366 @@
+/// The views of `track` and `work`: load, what needs attention, the overview, the chain of an item,
+/// and one person's own work.
+namespace planner
+
+/// How much of a booking falls in the days from `a` to `b`.
+priv fn share_in(x: planner.resource.Booking, a: i64, b: i64) -> f64 {
+    let .Some(from) = x.from else { return if x.to is .Some(t) && t.secs < a { 0.0 } else { 1.0 } }
+    if x.to is .Some(to) && to.secs > from.secs {
+        let end = if to.secs < b { to.secs } else { b }
+        let start = if from.secs > a { from.secs } else { a }
+        return (if end > start { end - start } else { 0 }).to_f64() / (to.secs - from.secs).to_f64()
+    }
+    if from.secs <= b { 1.0 } else { 0.0 }
+}
+
+pub fn Calc.load(c: Calc, days: u32) -> Vec<planner.track.Load> {
+    let n = or_else(days, 30)
+    let (a, b) = (c.now, c.now + n * DAY)
+    let warn = or_else(c.d.project.thresholds.load_warn_pct, 100)
+    let out: Vec<planner.track.Load> = []
+    for m in c.d.members {
+        if m.state == .Left || m.state == .Removed || m.state == .Declined { continue }
+        let sid = sid_of(m)
+        let booked = 0.0
+        for x in c.d.bookings { if x.target == .Member && x.target_sid == sid { booked += x.amount * (unit_days(x.unit) ?? 1.0) * share_in(x, a, b) } }
+        let capacity = m.capacity_days * n.to_f64() / 30.0
+        let pct = percent(booked, capacity)
+        out.push(planner.track.Load {
+            target: "member", sid: sid.clone(), name: m.name.clone(), capacity, booked, unit: "days", pct,
+            over: capacity > 0.0 && pct.to_i64() > warn, open_items: c.open_items(sid, b),
+        })
+    }
+    for x in c.d.resources {
+        let sid = sid_of(x)
+        let booked = 0.0
+        for k in c.d.bookings { if k.target == .Resource && k.target_sid == sid && share_in(k, a, b) > 0.0 { booked += k.amount } }
+        let capacity = x.capacity ?? 0.0
+        out.push(planner.track.Load {
+            target: "resource", sid, name: x.name.clone(), capacity, booked, unit: if x.capacity_unit.len() == 0 { "units" } else { x.capacity_unit.clone() },
+            pct: percent(booked, capacity), over: capacity > 0.0 && booked > capacity,
+        })
+    }
+    out
+}
+
+/// One item that can have an owner.
+priv struct Owned { priv kind: planner.project.ItemKind, priv sid: str, priv code: str, priv title: str, priv archived: bool }
+
+priv fn Calc.owned_by(c: Calc, member: str) -> Vec<Owned> {
+    let out: Vec<Owned> = []
+    for x in c.d.milestones { if x.owner_sid == member { out.push(Owned { kind: .Milestone, sid: sid_of(x), code: x.code.clone(), title: x.title.clone(), archived: false }) } }
+    for x in c.d.requirements { if x.owner_sid == member { out.push(Owned { kind: .Requirement, sid: sid_of(x), code: x.code.clone(), title: x.title.clone(), archived: false }) } }
+    for x in c.d.deliverables { if x.owner_sid == member { out.push(Owned { kind: .Deliverable, sid: sid_of(x), code: x.code.clone(), title: x.title.clone(), archived: false }) } }
+    for x in c.d.cards { if x.owner_sid == member { out.push(Owned { kind: .Card, sid: sid_of(x), code: x.code.clone(), title: x.title.clone(), archived: x.archived }) } }
+    out
+}
+
+/// What a member owns that is not done and is due before `until`.
+priv fn Calc.open_items(c: Calc, member: str, until: i64) -> u32 {
+    let n: u32 = 0
+    for x in c.owned_by(member) {
+        let .Some(s) = c.states.get_view(key(x.kind, x.sid)) else { continue }
+        let over = match s.label { .Done | .Met | .Cancelled | .Dropped | .Closed => true, _ => false }
+        if !over && s.due is .Some(t) && t.secs <= until { n += 1 }
+    }
+    n
+}
+
+/// The open items of a member, as `work_mine` lists them.
+pub fn Calc.mine(c: Calc, member: str) -> Vec<planner.work.MyItem> {
+    let out: Vec<planner.work.MyItem> = []
+    if member.len() == 0 { return out }
+    for x in c.owned_by(member) {
+        if x.archived { continue }
+        let .Some(s) = c.states.get_view(key(x.kind, x.sid)) else { continue }
+        if s.label == .Done || s.label == .Cancelled || s.label == .Met || s.label == .Dropped { continue }
+        out.push(planner.work.MyItem {
+            project_sid: sid_of(c.d.project), project_name: c.d.project.name.clone(), item: item(x.kind, x.sid),
+            code: x.code.clone(), title: x.title.clone(), due: s.due, label: words(s.label),
+        })
+    }
+    out
+}
+
+/// `at_risk` as a person reads it.
+pub fn words(s: planner.track.ItemState) -> str { store.word(s).replace("_", " ") }
+
+/// One step of the chain from the purpose to the boards.
+priv fn step(kind: planner.project.ItemKind, n: u64, note: str) -> planner.track.ChainCount { planner.track.ChainCount { kind, count: n.to_u32(), note: note.clone() } }
+
+/// By project; in one, first what has a date.
+pub fn in_my_order(mut all: Vec<planner.work.MyItem>) {
+    all.sort_by() { a, b =>
+        let order = std.text.lower(a.project_name).cmp(std.text.lower(b.project_name))
+        if order == .Equal { order = a.project_sid.cmp(b.project_sid) }
+        if order == .Equal { order = time_or_never(a.due).cmp(time_or_never(b.due)) }
+        if order == .Equal { order = a.code.cmp(b.code) }
+        if order == .Equal { order = std.text.lower(a.title).cmp(std.text.lower(b.title)) }
+        order
+    }
+}
+
+/// What the signal says, without what it is about.
+priv struct Why { priv kind: planner.track.SignalKind, priv reason: str, priv action: planner.track.SignalAction, priv order: u32 }
+
+priv fn say(mut out: Vec<planner.track.Signal>, kind: planner.project.ItemKind, sid: str, code: str, title: str, owner: str, why: Why) {
+    out.push(planner.track.Signal {
+        kind: why.kind, item: item(kind, sid), code: code.clone(), title: title.clone(), reason: why.reason.clone(),
+        owner_sid: owner.clone(), action: why.action, order: why.order,
+    })
+}
+
+priv fn signed(n: i32) -> str { if n < 0 { "$n" } else { "+$n" } }
+
+/// Everything that needs attention: late, at risk, over budget, too much work, and gaps.
+pub fn Calc.signals(c: Calc, money: planner.track.MoneySummary, load: Vec<planner.track.Load>) -> Vec<planner.track.Signal> {
+    let out: Vec<planner.track.Signal> = []
+    c.late_signals(mut out)
+    c.money_signals(mut out, money)
+    c.load_signals(mut out, load)
+    c.gap_signals(mut out)
+    // One that came first stays first among those with the same order.
+    out.sort_by() { a, b => a.order.cmp(b.order) }
+    out
+}
+
+/// Why a milestone is at risk.
+priv fn Calc.cause(c: Calc, sid: str, s: planner.track.ItemStatus) -> str {
+    for q in c.from(.Milestone, sid, .ShipsIn) {
+        if !c.troubled(.Deliverable, q) { continue }
+        let label = label_of(c.d, .Deliverable, q)
+        if s.forecast is .Some(f) { return "$label moves the forecast to ${nice_date(f.secs)} (${signed(s.slip_days)} days)" }
+        return "$label is ${if c.state(.Deliverable, q) is .Some(l) { words(l) } else { "" }}"
+    }
+    for q in c.onto(.Milestone, sid, .Needs) {
+        let state = c.state(.Requirement, q.sid)
+        if state != .Some(.Gap) && state != .Some(.AtRisk) { continue }
+        return "${label_of(c.d, .Requirement, q.sid)} must be met and ${if state == .Some(.Gap) { "nothing meets it" } else { "what meets it is at risk" }}"
+    }
+    "Its deliverables are behind"
+}
+
+priv fn Calc.late_signals(c: Calc, mut out: Vec<planner.track.Signal>) {
+    for x in c.d.deliverables {
+        let sid = sid_of(x)
+        let .Some(s) = c.states.get_view(key(.Deliverable, sid)) else { continue }
+        if s.label == .Late {
+            let done = if s.progress_of.len() == 0 { "" } else { "; ${s.progress_of} done" }
+            let day = if x.due is .Some(t) { t.secs / DAY % 1000000 } else { 999999 }
+            say(mut out, .Deliverable, sid, x.code, x.title, x.owner_sid, Why { kind: .Late, reason: "Due ${nice_day(x.due)}$done", action: .Ask, order: 1000000 + count(day / 1000) })
+        } else if s.label == .AtRisk {
+            say(mut out, .Deliverable, sid, x.code, x.title, x.owner_sid, Why { kind: .AtRisk, reason: "Forecast ${nice_day(s.forecast)}, due ${nice_day(x.due)} (${signed(s.slip_days)} days)", action: .Open, order: 2000000 })
+        }
+    }
+    for x in c.d.milestones {
+        let sid = sid_of(x)
+        let .Some(s) = c.states.get_view(key(.Milestone, sid)) else { continue }
+        if s.label == .Late {
+            say(mut out, .Milestone, sid, x.code, x.title, x.owner_sid, Why { kind: .Late, reason: "Target ${nice_day(x.target_date)} has passed", action: .Ask, order: 1000000 })
+        } else if s.label == .AtRisk { say(mut out, .Milestone, sid, x.code, x.title, x.owner_sid, Why { kind: .AtRisk, reason: c.cause(sid, s), action: .Open, order: 2000001 }) }
+    }
+    for x in c.d.requirements {
+        let sid = sid_of(x)
+        let .Some(s) = c.states.get_view(key(.Requirement, sid)) else { continue }
+        if s.label == .Late {
+            say(mut out, .Requirement, sid, x.code, x.title, x.owner_sid, Why { kind: .Late, reason: "Due ${nice_day(s.due)}, not met", action: .Ask, order: 1000100 })
+        } else if s.label == .Gap {
+            let by: Vec<str> = []
+            for m in c.from(.Requirement, sid, .Needs) { if row(c.d.milestones, m) is .Some(ms) { by.push(ms.code.clone()) } }
+            let when = if by.len() == 0 { "" } else { " by ${std.text.join(by, ", ")}" }
+            say(mut out, .Requirement, sid, x.code, x.title, x.owner_sid, Why { kind: .Gap, reason: "Must be met$when; nothing meets it", action: .Link, order: 5000000 })
+        }
+    }
+    for x in c.d.cards {
+        let sid = sid_of(x)
+        if c.state(.Card, sid) == .Some(.Late) {
+            say(mut out, .Card, sid, x.code, x.title, x.owner_sid, Why { kind: .Late, reason: "Card due ${nice_day(x.due)}, still in ${x.column}", action: .Ask, order: 1000200 })
+        }
+    }
+    for x in c.d.swots {
+        let sid = sid_of(x)
+        let state = c.state(.Swot, sid)
+        if state == .Some(.Late) {
+            say(mut out, .Swot, sid, x.code, x.title, x.owner_sid, Why { kind: .Late, reason: "Review was due ${nice_day(x.review_by)}", action: .Ask, order: 1000300 })
+        } else if state == .Some(.Gap) {
+            let risk = x.impact.to_u64() * x.likelihood.to_u64()
+            let reason = if x.response == .None && risk >= 12 { "Risk $risk with no response and nothing addressing it" } else { "A risk nothing addresses yet" }
+            say(mut out, .Swot, sid, x.code, x.title, x.owner_sid, Why { kind: .Gap, reason, action: .Respond, order: 5000100 })
+        }
+    }
+}
+
+priv fn Calc.money_signals(c: Calc, mut out: Vec<planner.track.Signal>, money: planner.track.MoneySummary) {
+    let cur = money.currency.clone()
+    for x in money.centers {
+        if x.over { say(mut out, .CostCenter, x.sid, symbol(money.currency), x.name, x.owner_sid, Why { kind: .OverBudget, reason: "${money_text(cur, x.spent + x.committed)} spent and committed of ${money_text(cur, x.budget)} (${x.pct} %)", action: .Open, order: 3000000 }) }
+    }
+    for m in money.milestones {
+        if m.budget > 0.0 && m.spent > m.budget { say(mut out, .Milestone, m.sid, m.code, m.title, "", Why { kind: .OverBudget, reason: "${money_text(cur, m.spent)} spent of its ${money_text(cur, m.budget)} budget", action: .Open, order: 3000001 }) }
+    }
+    if money.budget > 0.0 && money.overshoot > 0.0 {
+        say(mut out, .Project, sid_of(c.d.project), "", "Forecast at end", "", Why { kind: .OverBudget, reason: "${money_text(cur, money.forecast_end)} forecast against ${money_text(cur, money.budget)} budget (+${money_text(cur, money.overshoot)})", action: .Open, order: 3000002 })
+    }
+}
+
+priv fn Calc.load_signals(c: Calc, mut out: Vec<planner.track.Signal>, load: Vec<planner.track.Load>) {
+    let most = or_else(c.d.project.thresholds.items_per_person, 8)
+    for l in load {
+        let kind: planner.project.ItemKind = if l.target == "member" { .Member } else { .Resource }
+        if l.over {
+            say(mut out, kind, l.sid, "", l.name, "", Why { kind: .Bottleneck, reason: "${plain_number(l.booked)} ${l.unit} booked in the next 30 days, ${plain_number(l.capacity)} available", action: .Rebalance, order: 4000000 })
+        } else if l.target == "member" && l.open_items.to_i64() > most {
+            say(mut out, kind, l.sid, "", l.name, "", Why { kind: .Bottleneck, reason: "Owns ${l.open_items} open items due in the next 30 days", action: .Rebalance, order: 4000001 })
+        }
+    }
+    for b in c.d.boards {
+        let sid = sid_of(b)
+        for col in b.columns {
+            let n = c.d.cards.count() { x => x.board_sid == sid && x.column == col.name && !x.archived }
+            if col.wip_limit > 0 && n > col.wip_limit.to_u64() {
+                say(mut out, .Board, sid, col.name, b.name, "", Why { kind: .Bottleneck, reason: "$n cards in ${col.name}, limit is ${col.wip_limit}", action: .Board, order: 4000100 })
+            }
+        }
+    }
+}
+
+priv fn gap(reason: str, action: planner.track.SignalAction, order: u32) -> Why { Why { kind: .Gap, reason: reason.clone(), action, order } }
+
+priv fn Calc.gap_signals(c: Calc, mut out: Vec<planner.track.Signal>) {
+    for x in c.d.milestones {
+        let sid = sid_of(x)
+        if x.state == .Done || x.state == .Cancelled { continue }
+        if c.onto(.Milestone, sid, .Proves).len() == 0 && c.from(.Milestone, sid, .AddressedBy).len() == 0 {
+            say(mut out, .Milestone, sid, x.code, x.title, x.owner_sid, gap("Proves no success measure and answers no SWOT item", .Link, 5000200))
+        }
+        if x.owner_sid.len() == 0 { say(mut out, .Milestone, sid, x.code, x.title, "", gap("No owner", .Open, 5000400)) }
+    }
+    for x in c.d.deliverables {
+        let sid = sid_of(x)
+        if x.state == .Done || x.state == .Cancelled { continue }
+        if c.onto(.Deliverable, sid, .ShipsIn).len() == 0 { say(mut out, .Deliverable, sid, x.code, x.title, x.owner_sid, gap("Ships in no milestone", .Link, 5000300)) }
+        if c.from(.Deliverable, sid, .MetBy).len() == 0 { say(mut out, .Deliverable, sid, x.code, x.title, x.owner_sid, gap("Meets no requirement", .Link, 5000310)) }
+        let has_code = c.d.code_links.any { l => l.item_sid == sid && l.item_kind == .Deliverable }
+        if (x.kind == "release" || x.kind == "website") && !has_code {
+            say(mut out, .Deliverable, sid, x.code, x.title, x.owner_sid, gap("A code deliverable with no Foundry repo", .Link, 5000320))
+        }
+        if x.owner_sid.len() == 0 { say(mut out, .Deliverable, sid, x.code, x.title, "", gap("No owner", .Open, 5000400)) }
+    }
+    for x in c.d.measures {
+        if c.state(.Measure, sid_of(x)) == .Some(.Gap) { say(mut out, .Measure, sid_of(x), x.code, x.name, "", gap("No milestone proves this success measure", .Link, 5000500)) }
+    }
+    if c.d.measures.len() == 0 && c.d.milestones.len() > 0 {
+        say(mut out, .Project, sid_of(c.d.project), "", "Purpose", "", gap("The purpose has no success measure", .Link, 5000600))
+    }
+}
+
+priv fn Calc.next_milestone(c: Calc) -> Option<planner.plan.Milestone> {
+    let best: Option<planner.plan.Milestone> = .None
+    let day: i64 = 9223372036854775807
+    for m in c.d.milestones {
+        if m.state != .Done && m.state != .Cancelled && m.target_date is .Some(t) && t.secs < day { day = t.secs; best = .Some(m.clone()) }
+    }
+    best
+}
+
+pub fn Calc.overview(c: Calc) -> planner.track.Overview {
+    let money = c.money()
+    let signals = c.signals(money, c.load(30))
+    let open = c.d.milestones.count() { m => m.state != .Done && m.state != .Cancelled }
+    let next = c.next_milestone()
+    let when = if open == 0 { "none open" } else if next is .Some(m) { "next ${nice_day(m.target_date)}" } else { "$open open" }
+    let risks = c.d.swots.count() { s => (s.kind == .Weakness || s.kind == .Threat) && s.state != .Closed }
+    let met = c.d.requirements.count() { x => c.state(.Requirement, sid_of(x)) == .Some(.Met) }
+    let at_risk = c.d.deliverables.count() { x => c.troubled(.Deliverable, sid_of(x)) }
+    let cards = c.d.cards.count() { x => !x.archived }
+    let chain: Vec<planner.track.ChainCount> = [
+        step(.Measure, c.d.measures.len(), "${c.d.measures.len()} success measures"),
+        step(.Swot, c.d.swots.len(), "${c.d.swots.len()} items · $risks risks"),
+        step(.Milestone, c.d.milestones.len(), when),
+        step(.Requirement, c.d.requirements.len(), "$met met"),
+        step(.Deliverable, c.d.deliverables.len(), "$at_risk at risk"),
+        step(.Board, c.d.boards.len(), "$cards cards"),
+    ]
+    let first: Option<planner.track.NextMilestone> = .None
+    if next is .Some(m) && c.states.get_view(key(.Milestone, sid_of(m))) is .Some(s) {
+        let needs_ = c.onto(.Milestone, sid_of(m), .Needs)
+        let ships = c.from(.Milestone, sid_of(m), .ShipsIn)
+        first = .Some(planner.track.NextMilestone {
+            sid: sid_of(m), code: m.code.clone(), title: m.title.clone(), target: m.target_date,
+            days_to_go: if m.target_date is .Some(t) { days_between(c.now, t.secs).to_i32() } else { 0 },
+            req_met: (needs_.count() { q => c.state(.Requirement, q.sid) == .Some(.Met) }).to_u32(), req_total: needs_.len().to_u32(),
+            del_ok: (ships.count() { q => !c.troubled(.Deliverable, q) }).to_u32(), del_total: ships.len().to_u32(),
+            forecast: s.forecast, slip_days: s.slip_days,
+        })
+    }
+    planner.track.Overview {
+        chain, next: first, money,
+        // Too much work and gaps are listed, and not counted.
+        signal_count: (signals.count() { s => s.kind == .Late || s.kind == .AtRisk || s.kind == .OverBudget }).to_u32(),
+        signals: signals.slice(0, if signals.len() < 5 { signals.len() } else { 5 }),
+    }
+}
+
+/// One link seen from one of its ends. `up`: the other end comes before this one; nothing: neither does.
+priv struct Edge { priv here: str, priv other: planner.project.ItemRef, priv name: str, priv up: Option<bool> }
+
+/// For a relation: whether it goes down from its `from`, and its name from both ends.
+priv fn shape_of(rel: planner.plan.Rel) -> Option<(bool, str, str)> {
+    match rel {
+        .Proves => .Some((false, "proves", "proved_by")),
+        .Drives => .Some((false, "drives", "driven_by")),
+        .AddressedBy => .Some((true, "addressed_by", "addresses")),
+        .Needs => .Some((true, "needs", "needed_by")),
+        .MetBy => .Some((true, "met_by", "meets")),
+        .ShipsIn => .Some((false, "ships_in", "delivered_by")),
+        .About => .Some((false, "about", "cards")),
+        .Uses => .Some((true, "uses", "booked_on")),
+        .Related => .None,
+    }
+}
+
+priv fn walk(d: ProjectData, edges: Vec<Edge>, me: str, up: bool) -> Vec<planner.track.ChainItem> {
+    let out: Vec<planner.track.ChainItem> = []
+    let seen: Set<str> = Set.new()
+    let _ = seen.insert(me.clone())
+    let front: Vec<str> = [me.clone()]
+    let depth: u32 = 0
+    while front.len() > 0 {
+        depth += 1
+        let next: Vec<str> = []
+        for here in front {
+            for e in edges {
+                if e.here != here || e.up != .Some(up) || !seen.insert(key(e.other.kind, e.other.sid)) { continue }
+                out.push(planner.track.ChainItem { item: e.other.clone(), label: label_of(d, e.other.kind, e.other.sid), rel: e.name.clone(), depth })
+                next.push(key(e.other.kind, e.other.sid))
+            }
+        }
+        front = next
+    }
+    out
+}
+
+/// What an item comes from and what follows from it, nearest first.
+pub fn chain(d: ProjectData, of: planner.project.ItemRef) -> planner.track.Chain {
+    let edges: Vec<Edge> = []
+    for l in d.links {
+        let (from, to) = (item(l.from_kind, l.from_sid), item(l.to_kind, l.to_sid))
+        let (here, there) = (key(from.kind, from.sid), key(to.kind, to.sid))
+        if shape_of(l.rel) is .Some((down, name, back)) {
+            edges.push(Edge { here, other: to, name, up: .Some(!down) })
+            edges.push(Edge { here: there, other: from, name: back, up: .Some(down) })
+        } else {
+            edges.push(Edge { here, other: to, name: "related", up: .None })
+            edges.push(Edge { here: there, other: from, name: "related", up: .None })
+        }
+    }
+    let me = key(of.kind, of.sid)
+    let related: Vec<planner.track.ChainItem> = []
+    let seen: Set<str> = Set.new()
+    for e in edges {
+        if e.here == me && e.up is .None && seen.insert(key(e.other.kind, e.other.sid)) {
+            related.push(planner.track.ChainItem { item: e.other.clone(), label: label_of(d, e.other.kind, e.other.sid), rel: e.name.clone(), depth: 1 })
+        }
+    }
+    planner.track.Chain { item: of.clone(), label: label_of(d, of.kind, of.sid), above: walk(d, edges, me, true), below: walk(d, edges, me, false), related }
+}

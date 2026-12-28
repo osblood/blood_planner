@@ -1,0 +1,8 @@
+# hero_planner.todo — TodoList
+
+# Named task list for grouping personal tasks. [rootobject]
+TodoList = {
+  name:        str @nonblank @index
+  description: str                  # ""=none
+  color:       str                  # hex w/ leading '#', e.g. "#3390ec"; ""=default
+}

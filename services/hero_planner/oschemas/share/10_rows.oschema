@@ -1,0 +1,86 @@
+# hero_planner.share — the rows sharing keeps (all in the inbound vault)
+
+# Share [rootobject]
+# Owner side: one per project of this Hero that was ever shared.
+Share = {
+  project_sid:  str @index @unique @ref(project:Project)
+  owner_person: str            # user_key of this Hero's person (the first share_invite caller)
+  seq:          u64            # number of the last applied change; 0=none yet
+  next_change:  {str: i64}     # member sid -> the member_seq expected next; absent=1 (i64: the generator stores maps of u64 as i64)
+}
+
+# ShareChange [rootobject]
+# Owner side: the change log. The newest 500 per project are kept, older ones deleted.
+ShareChange = {
+  project_sid: str @index
+  seq:         u64 @index
+  change_id:   str @index      # the member's change id; ""=made on this Hero
+  by:          str             # member sid of who made it; ""=the owner
+  op:          ShareOp
+  table:       ShareTable
+  row_sid:     str             # the row's sid on this Hero (`sid` is the ShareChange row's own, server-assigned)
+  row:         str             # JSON of the row after the change; ""=deleted
+  at:          otime
+}
+
+# SharedCopy [rootobject]
+# Member side: one per project someone shared with this Hero.
+SharedCopy = {
+  project_sid:       str @index  # the local copy's Project sid; ""=joining, no snapshot yet
+  owner_project_sid: str @index
+  owner_address:     str         # <user_key>@<router key> of the owner
+  owner_name:        str         # the owner's Member name, as their project has it
+  owner_label:       str         # the owner as this person reads them: the invite's sender name, else the contact's name, else owner_name; ""=owner_name (a copy from before it)
+  owner_member_sid:  str         # this person's Member sid in the owner's project (from the invite)
+  owner_row_sid:     str         # the owner's own Member sid in the owner's project (from the snapshot); ""=not known (a copy from before it)
+  name:              str         # the project's name as the owner has it
+  role:              project:MemberRole
+  state:             CopyState
+  ended:             CopyEnd
+  seq:               u64         # number of the last update applied
+  member_seq:        u64         # number of the last change this Hero sent
+  sid_map:           {str: str}  # "<table>/<owner sid>" -> local sid
+  invite_sid:        str         # Communicator ShareInvite sid
+  behind_since?:     otime       # when a missing number was first seen; ?=none missing
+  synced_at?:        otime       # last snapshot or update applied
+  asked_at?:         otime       # last planner.ask Communicator took for sending; ?=none yet
+  deleted:           bool        # its person deleted the copy; the row stays (project_sid "") so its invite is not joined again, and is never listed
+}
+
+# ShareHeld [rootobject]
+# Either side: a numbered message that arrived ahead of its turn.
+ShareHeld = {
+  project_sid: str @index   # owner side: the project; member side: the SharedCopy's owner_project_sid
+  sender:      str          # owner side: member sid; member side: owner address
+  number:      u64          # owner side: member_seq; member side: seq
+  kind:        str          # "planner.change" | "planner.update"
+  body:        str
+  received_at: otime
+}
+
+# PendingChange [rootobject]
+# Member side: a change sent and not answered yet.
+PendingChange = {
+  project_sid: str @index         # the local copy's Project sid
+  change_id:   str @index @unique # 32 lowercase hex, random
+  member_seq:  u64
+  op:          ShareOp
+  table:       ShareTable
+  local_sid:   str @index         # the row's sid in the copy
+  fields:      str                # JSON as sent
+  before:      str                # JSON of the copy's row before the edit, kept current by updates; ""=create
+  message_sid: str                # Communicator's service message sid
+  state:       PendingState
+  sent_at:     otime
+}
+
+# ShareRefusal [rootobject]
+# Member side: a change the owner did not take. Listed for 24 h, then deleted.
+ShareRefusal = {
+  project_sid: str @index   # the local copy's Project sid
+  table:       ShareTable
+  local_sid:   str
+  title:       str          # the row's code and title or name, as the copy had it; ""=none
+  reason:      str          # the owner's sentence (R), or U1 when the change never reached the owner
+  at:          otime
+}

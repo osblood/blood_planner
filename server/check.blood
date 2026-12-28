@@ -1,0 +1,106 @@
+/// Checks a store of the planner, whoever wrote it: Blood or Rust.
+///
+///     planner_check FILE
+///
+/// SQLite finds the file whole, every row is written again with the same bytes, and every row is found
+/// through the index by its own values.
+namespace planner.check
+
+/// The values of a row, each as a question of its own to the index; a list field asks for each element.
+priv fn asked(cells: Vec<store.Cell>) -> Vec<store.Cell> {
+    let out: Vec<store.Cell> = []
+    for c in cells {
+        if c.many.len() == 0 { if c.one != sql.Val.Null { out.push(c.clone()) }; continue }
+        for v in c.many { out.push(store.Cell { field: c.field.clone(), many: [v.clone()] }) }
+    }
+    out
+}
+
+priv fn text_of(v: sql.Val) -> str {
+    match v {
+        .Text(t) => "'$t'",
+        .Int(i) => "$i",
+        .Real(r) => "$r",
+        .Bool(b) => "$b",
+        _ => "another kind",
+    }
+}
+
+priv fn checked<T: store.Row + store.Obin>() -> (u64, u64) needs { sql.Db, store.Place, std.sys.Stdio } fails { sql.Error } {
+    let (good, bad) = (0u64, 0u64)
+    // Who has a value, by field and value: many rows share one, and it is asked once.
+    let found: Map<str, Set<str>> = Map.new()
+    for (sid, b) in store.rows_in(store.Row.kind<T>())? {
+        try {
+            let x: T = store.row_of<T>(b)?
+            if store.row_bytes(x) == store.unpacked(b)? { good += 1 } else {
+                bad += 1
+                std.sys.Stdio.eprintln("${store.Row.kind<T>()} $sid: other bytes")
+            }
+            for c in asked(store.Row.cells(x)) {
+                let key = "${c.field} ${if c.many.len() > 0 { c.many[0].clone() } else { text_of(c.one) }}"
+                if !found.contains(key) {
+                    let who: Set<str> = Set.new()
+                    for h in store.holders(store.Row.domain<T>(), store.Row.kind<T>(), [c.clone()])? { let _ = who.insert(h.clone()) }
+                    let _ = found.insert(key.clone(), who)
+                }
+                let there = if found.get_view(key) is .Some(who) { who.contains(sid) } else { false }
+                if !there {
+                    bad += 1
+                    std.sys.Stdio.eprintln("${store.Row.kind<T>()} $sid: the index does not find it by $key")
+                }
+            }
+        } catch { rpcbin.Malformed { what } => { bad += 1; std.sys.Stdio.eprintln("${store.Row.kind<T>()} $sid: $what") }, _ => ? }
+    }
+    (good, bad)
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let path = std.os.args()[0].clone()
+        try {
+            provide { sql.sqlite.Open(path, readers: 2) } {
+                provide { store.Place.Is("hero_planner", 0) } {
+                    let (good, bad) = (0u64, 0u64)
+                    let whole = sql"PRAGMA integrity_check".scalar<str>()?
+                    if whole != "ok" { bad += 1; std.sys.Stdio.eprintln("the file: $whole") }
+                    for (g, b) in [
+                        checked<planner.board.Board>()?,
+                        checked<planner.board.Card>()?,
+                        checked<planner.code.CodeLink>()?,
+                        checked<planner.money.CostCenter>()?,
+                        checked<planner.money.CurrencyRate>()?,
+                        checked<planner.money.Entry>()?,
+                        checked<planner.money.RevenueCenter>()?,
+                        checked<planner.plan.Deliverable>()?,
+                        checked<planner.plan.Link>()?,
+                        checked<planner.plan.Milestone>()?,
+                        checked<planner.plan.Note>()?,
+                        checked<planner.plan.Requirement>()?,
+                        checked<planner.plan.Swot>()?,
+                        checked<planner.project.Beneficiary>()?,
+                        checked<planner.project.Decision>()?,
+                        checked<planner.project.FocusSession>()?,
+                        checked<planner.project.Measure>()?,
+                        checked<planner.project.Member>()?,
+                        checked<planner.project.Project>()?,
+                        checked<planner.resource.Booking>()?,
+                        checked<planner.resource.Resource>()?,
+                        checked<planner.share.PendingChange>()?,
+                        checked<planner.share.Share>()?,
+                        checked<planner.share.ShareChange>()?,
+                        checked<planner.share.ShareHeld>()?,
+                        checked<planner.share.ShareRefusal>()?,
+                        checked<planner.share.SharedCopy>()?,
+                        checked<planner.todo.Todo>()?,
+                        checked<planner.todo.TodoList>()?,
+                    ] { good += g; bad += b }
+                    std.sys.Stdio.eprintln("the file is ${if whole == "ok" { "whole" } else { "broken" }}; $good rows are right, $bad things are wrong")
+                    if bad == 0 { 0 } else { 1 }
+                }
+            }
+        } catch {
+            e => { std.sys.Stdio.eprintln("$path: ${store.broken(e).text}"); 1 },
+        }
+    }
+}

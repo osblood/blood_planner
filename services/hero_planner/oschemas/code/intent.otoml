@@ -1,0 +1,238 @@
+O:
+format  = "hero.intent/1"
+level   = "domain"
+module  = "hero_planner"
+domain  = "code"
+summary = "Links from plan items to Hero Foundry repos, milestones, files and issues, with live reads from Foundry."
+source_hash = "sha256:f1bcd7e7504c6444f5c3c344fd7493c120bfb303c63732a375ce4008009d944f"
+
+purposes = [
+  "link this milestone to the main repo",
+  "remove the code link for deliverable D12",
+  "show me the code links for project alpha",
+  "check all code links in my project",
+  "which repos are available in Foundry?",
+  "is the link to repo hero_proc still valid?",
+  "find all code links that have a broken Foundry reference",
+  "tell me which code links point to files that no longer exist",
+  "get the content of the hero-frontend foundry file /config/settings.py",
+  "the foundry connection seems down",
+  "list every Foundry repo I have access to",
+  "list all code links that need attention before the release",
+  "get the issue number linked to code link sid xyz",
+  "can you show me the file path of the code link for requirement R7",
+  "test the connection to Foundry",
+  "tell me the URL of the Foundry repo hero-auth",
+  "does the code link for milestone M2 point to a real file",
+  "how do I attach a Foundry issue number to an existing code link",
+  "export code links to a directory for backup",
+  "apply the code links from the corpus to the database",
+]
+
+[[method]]
+name    = "code_link_get"
+summary = "Load a single `CodeLink` by SmartID"
+purposes = [
+  "can you retrieve the full details of code link sid 789",
+  "what is the note on code link sid xyz?",
+  "I have a code link sid but can't see its contents",
+  "show me the complete code link record for sid a1b2",
+  "tell me the milestone and path for code link sid qwerty",
+]
+
+[[method]]
+name    = "code_link_set"
+summary = "Create or update a `CodeLink` (upsert)"
+purposes = [
+  "add a new code link between requirement R8 and Foundry repo hero-auth",
+  "change the file path on code link sid 77 to /src/new.go",
+  "set the repo name on code link sid 88 to hero-database",
+  "create a code link for item T10 to repo hero-core at path /src/utils.py",
+  "register a new code link for milestone M3 pointing to repo hero-frontend with issue 42",
+]
+
+[[method]]
+name    = "code_link_delete"
+summary = "Delete a `CodeLink` by SmartID"
+purposes = [
+  "remove the code link that connects deliverable D5 to its repo",
+  "delete the stale code link for requirement R2 that no longer exists",
+  "there's a stale code link that should be gone",
+  "I need to get rid of the code link for the old requirement",
+  "delete the code link for item T10",
+]
+
+[[method]]
+name    = "code_link_list"
+summary = "Return an **array of strings, each a `CodeLink` SmartID (sid)**"
+purposes = [
+  "provide the full list of code link sids for auditing purposes",
+  "what are the sids of every code link?",
+  "I need an index of all code links but only the sids",
+  "fetch the list of all code link sids for inventory",
+  "give me the list of code link sids for the export script",
+]
+
+[[method]]
+name    = "code_link_list_full"
+summary = "Return every `CodeLink` **fully hydrated** (the whole object each)"
+purposes = [
+  "show me all code links with full details",
+  "can I get every code link object in one call?",
+  "give me the complete code link objects instead of just sids",
+  "list all code links with their full details for archiving",
+  "fetch all code links for project beta in full",
+]
+
+[[method]]
+name    = "code_link_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "check if code link sid abc exists",
+  "does code link sid xyz still exist?",
+  "verify that code link sid 500 is still recorded",
+  "confirm whether code link sid 100 still exists in the system",
+  "validate that the code link with sid 200 is still present",
+]
+
+[[method]]
+name    = "code_link_find"
+summary = "Filter `CodeLink` rows by field value"
+purposes = [
+  "find all code links for project gamma",
+  "which code links are for repo hero-db?",
+  "I need to narrow down code links by item sid",
+  "search for code links by milestone M2",
+  "show me all code links belonging to the hero-frontend repo",
+]
+
+[[method]]
+name    = "code_link_page"
+summary = "One WINDOW of `CodeLink` SmartIDs"
+purposes = [
+  "page through code links, give me the first 50",
+  "can I get code link sids in pages of 100?",
+  "there are too many code links to list all at once",
+  "I need to paginate code link sids for a UI table",
+  "get code link page for project delta, offset 200",
+]
+
+[[method]]
+name    = "code_link_page_full"
+summary = "One WINDOW of `CodeLink` rows, hydrated"
+purposes = [
+  "show me a page of code links with full data",
+  "how do I get a filtered page of code link objects?",
+  "give me the full code link records page by page",
+  "I want to fetch 50 code links at a time with all fields",
+  "get a paginated view of code links for project delta with 25 items",
+]
+
+[[method]]
+name    = "foundry_repos"
+summary = "Every repo Foundry serves"
+purposes = [
+  "show me every Foundry repository available for linking",
+  "which Foundry repositories are currently registered",
+  "Foundry returns empty repo list, is it reachable?",
+  "tell me the names of all Foundry code repositories",
+  "give me a list of all Foundry repos that exist",
+]
+
+[[method]]
+name    = "foundry_files"
+summary = "Lists directory entries in a Foundry repo"
+purposes = [
+  "list files in repo hero-core at root",
+  "show the directory contents of repo hero-backend at /src/api",
+  "the directory listing for repo hero-common is empty",
+  "get the file listing for the root of repo hero-frontend",
+  "display the files inside the /deploy folder of repo hero-infra",
+]
+
+[[method]]
+name    = "foundry_file"
+summary = "Reads up to 4000 chars of one file from a Foundry repo"
+purposes = [
+  "read the first 4000 characters of file /docs/api.md from repo hero-core",
+  "show the preview of file /src/app.js from repo hero-frontend",
+  "get the text content of file /config/settings.yaml from repo hero-auth",
+  "preview the file /README.md from repo hero-core",
+  "retrieve the content of /deploy/values.yaml from repo hero-infra",
+]
+
+[[method]]
+name    = "code_repos"
+summary = "Repos linked from the project, read live"
+purposes = [
+  "get the repo views for project epsilon",
+  "fetch the current repo views for project gamma",
+  "display the live repo statuses for project delta",
+  "get repo views for project P42",
+]
+
+[[method]]
+name    = "code_item"
+summary = "The code links of one item, read live"
+purposes = [
+  "list all code links attached to milestone M8",
+  "show the code links that belong to requirement R10",
+  "fetch the code links for deliverable D2 to see if my entry is there",
+  "find the live code link status for task T5",
+  "get code links for item kind deliverable sid D10",
+]
+
+[[method]]
+name    = "code_check"
+summary = "Verifies every code link in the project against live Foundry repos"
+purposes = [
+  "verify all code links in project gamma",
+  "check whether all code links in project alpha are still valid",
+  "some code links are broken but I don't know which",
+  "I need a report of all invalid code links before the review",
+  "run code link check on project P99",
+]
+
+[[method]]
+name    = "export"
+summary = "Write every record of this domain's rootobjects to `<dir>/<Type>/<sid>.otoml` (OTOML, sid = file"
+purposes = [
+  "save all code links to OTOML files in /tmp/backup",
+  "backup the code links into a directory for safe storage",
+  "dump the code link records to files before the server restart",
+  "I want to create a backup of all code links",
+  "archive the current code link records before updating them",
+]
+
+[[method]]
+name    = "seed"
+summary = "Load a corpus directory (`<dir>/<Type>/<sid>.otoml`) into this domain through the same write path as"
+purposes = [
+  "load the code link files from a directory into the database",
+  "how do I load saved code links from files?",
+  "import the code link data from backup files to repopulate",
+  "restore the code links from saved OTOML files",
+  "apply the code link corpus from a directory to the system",
+]
+
+[[method]]
+name    = "apply"
+summary = "Converge this domain on the corpus at `<dir>/<Type>/<sid>.otoml`"
+purposes = [
+  "load the code links from the corpus into the database",
+  "update code links to match the corpus, removing extras",
+  "overwrite code links with the latest from the corpus",
+  "I want to synchronize code links with the authoritative corpus",
+  "import code links from the corpus folder",
+]
+
+[[method]]
+name    = "plan"
+summary = "What `apply` WOULD do with the corpus at `<dir>`, without writing anything"
+purposes = [
+  "list what will change if I sync code links from the corpus",
+  "preview the changes from loading code links from /tmp/corpus",
+  "see which code links would be removed by loading the corpus",
+  "compare current code links against the corpus and show differences",
+  "tell me the effect of syncing code links from /tmp/corpus",
+]

@@ -1,0 +1,21 @@
+# hero_planner.project — Member: a person in one project
+
+# Member [rootobject]
+# Name, about, email and pubkey are all a project keeps about a person.
+Member = {
+  project_sid:   str @index @ref(Project)
+  name:          str @nonblank
+  about:         str
+  email:         str
+  pubkey:        str @index                  # Communicator reaches the person by it; ""=not given yet
+  role:          MemberRole = "member" @index
+  state:         MemberState = "active"
+  capacity_days: f64 = 20                    # days per month for this project
+  rate?:         f64                         # cost per rate_unit; leads only
+  rate_unit?:    RateUnit
+  currency:      str                         # ""=project currency
+  cost_center_sid: str @ref(money:CostCenter) # where booked days are costed; ""=none
+  person:        str @index                  # user_key, 40 hex lowercase; ""=not known (a person without a Hero)
+  address:       str                         # <user_key>@<64-hex router key>; ""=not on another Hero
+  invite_sid:    str                         # Communicator ShareInvite sid of the last invite sent; ""=none
+}

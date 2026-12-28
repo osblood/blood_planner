@@ -1,0 +1,124 @@
+/// What the domain `project` does. This file is yours: `oschema` made it once, and never writes it again.
+namespace planner.project
+
+pub layer ProjectApi.Live: ProjectApi needs { sql.Db, store.Place, std.sys.Clock, rpcbin.Caller } {
+    fn project_whoami() -> Whoami fails { rpcbin.Fault } { Whoami { key: planner.peer(), is_box: rpcbin.Caller.who().box } }
+    fn project_create(req: ProjectCreateReq) -> Project fails { rpcbin.Fault } {
+        let name = std.text.trim(req.name)
+        if store.is_blank(name) { fail store.refused("name must not be blank") }
+        let template = std.text.trim(req.from_template)
+        if template.len() > 0 {
+            let p = planner.write_copy(planner.load(template)?, name, true)?
+            p.description = req.description.clone()
+            p.template = false
+            let _ = store.set(p)?
+            add_lead(planner.sid_of(p), req.lead)?
+            return planner.get_project(planner.sid_of(p))?
+        }
+        let currency = std.text.upper(std.text.trim(req.currency))
+        let sid = store.set(Project {
+            name, description: req.description.clone(), currency: if currency.len() == 0 { "EUR" } else { currency },
+            purpose: Purpose {}, focus: Focus {}, thresholds: Thresholds {},
+        })?
+        add_lead(sid, req.lead)?
+        let _ = store.set(planner.board.Board { project_sid: sid.clone(), name: "Board", columns: first_columns() })?
+        planner.get_project(sid)?
+    }
+    fn project_remove(project_sid: str) -> u32 fails { rpcbin.Fault } { planner.remove_project(project_sid)?.to_u32() }
+    fn project_clone(req: ProjectCloneReq) -> Project fails { rpcbin.Fault } {
+        let name = std.text.trim(req.name)
+        if store.is_blank(name) { fail store.refused("name must not be blank") }
+        planner.write_copy(planner.load(req.project_sid)?, name, req.structure_only)?
+    }
+    fn project_export(project_sid: str) -> str fails { rpcbin.Fault } {
+        let text = std.json.encode(planner.load(project_sid)?)
+        std.json.format_pretty(text) catch { std.json.Bad { .. } => text }
+    }
+    fn project_import(req: ImportReq) -> Project fails { rpcbin.Fault } {
+        let d = planner.read_export(req.json)?
+        let name = std.text.trim(req.name)
+        if store.is_blank(name) { name = planner.free_name(if store.is_blank(d.project.name) { "Imported project" } else { d.project.name.clone() })? }
+        planner.write_copy(d, name, false)?
+    }
+    fn project_code_next(req: CodeNextReq) -> str fails { rpcbin.Fault } {
+        let prefix = std.text.upper(std.text.trim(req.prefix))
+        if prefix.len() == 0 { prefix = letter_of(req.kind) }
+        let p = planner.get_project(req.project_sid)?
+        let n = (p.counters.lookup(prefix) ?? 0) + 1
+        let _ = p.counters.insert(prefix.clone(), n)
+        let _ = store.set(p)?
+        "$prefix$n"
+    }
+    fn purpose_review(req: PurposeReviewReq) -> Decision fails { rpcbin.Fault } {
+        let p = planner.get_project(req.project_sid)?
+        p.purpose.reviewed_at = .Some(planner.at(planner.now()))
+        p.purpose.reviewed_by = req.by.clone()
+        p.purpose.changed_since_review = false
+        let _ = store.set(p)?
+        let note = std.text.trim(req.note)
+        decide(Decision {
+            project_sid: req.project_sid.clone(), date: planner.at(planner.now()), kind: .Purpose, by: req.by.clone(),
+            title: if note.len() == 0 { "Purpose reviewed and agreed" } else { note }, about: [planner.item(.Project, req.project_sid)],
+        })?
+    }
+    fn focus_open(req: FocusOpenReq) -> FocusSession fails { rpcbin.Fault } {
+        let _ = planner.get_project(req.project_sid)?
+        store.put(FocusSession { project_sid: req.project_sid.clone(), opened_at: planner.at(planner.now()), closes_at: req.closes_at, participants: req.participants.clone() })?
+    }
+    fn focus_rank(req: FocusRankReq) -> FocusSession fails { rpcbin.Fault } {
+        let s = session(req.session_sid)?
+        if s.state != .Open { fail store.refused("this focus session is closed") }
+        let mine = req.ballot.clone()
+        mine.at = .Some(planner.at(planner.now()))
+        s.ballots = [b.clone() for b in s.ballots if b.member_sid != mine.member_sid]
+        s.ballots.push(mine)
+        let _ = store.set(s)?
+        s
+    }
+    fn focus_close(req: FocusCloseReq) -> Decision fails { rpcbin.Fault } {
+        let s = session(req.session_sid)?
+        if s.state != .Open { fail store.refused(if s.decision_sid.len() == 0 { "this focus session is already closed" } else { "this focus session is already closed; its decision is `${s.decision_sid}`" }) }
+        if store.is_blank(req.title) { fail store.refused("title: must not be blank") }
+        let about: std.Vec<ItemRef> = []
+        for list in [req.now.clone(), req.next.clone(), req.later.clone()] { for r in list { if !about.any({ a => a.sid == r.sid }) { about.push(r.clone()) } } }
+        let by = if req.by.len() > 0 { req.by.clone() } else { [b.member_sid.clone() for b in s.ballots] }
+        let d = decide(Decision { project_sid: s.project_sid.clone(), date: planner.at(planner.now()), kind: .Focus, title: req.title.clone(), note: req.note.clone(), by, about })?
+        s.state = .Closed
+        s.decision_sid = planner.sid_of(d)
+        let _ = store.set(s)?
+        let p = planner.get_project(s.project_sid)?
+        p.focus = Focus { now: req.now.clone(), next: req.next.clone(), later: req.later.clone(), agreed_at: .Some(planner.at(planner.now())), decision_sid: planner.sid_of(d) }
+        let _ = store.set(p)?
+        d
+    }
+}
+
+/// The letter that the codes of a kind start with.
+priv fn letter_of(kind: ItemKind) -> str { match kind { .Measure => "P", .Swot => "S", .Milestone => "M", .Requirement => "R", .Deliverable => "D", .Card => "C", _ => "I" } }
+
+priv fn first_columns() -> std.Vec<planner.board.Column> {
+    [
+        planner.board.Column { name: "Backlog" }, planner.board.Column { name: "This week" }, planner.board.Column { name: "Doing", wip_limit: 3 },
+        planner.board.Column { name: "Review" }, planner.board.Column { name: "Done", done: true },
+    ]
+}
+
+/// Who makes a project leads it.
+priv fn add_lead(project: str, lead: MemberSpec) needs { sql.Db, store.Place, std.sys.Clock, rpcbin.Caller } fails { rpcbin.Fault } {
+    let (name, given) = (std.text.trim(lead.name), std.text.trim(lead.pubkey))
+    let _ = store.set(Member {
+        project_sid: project.clone(), name: if name.len() == 0 { "Lead" } else { name }, about: lead.about.clone(), email: lead.email.clone(),
+        pubkey: if given.len() == 0 { planner.peer() } else { given }, person: planner.person(), role: .Lead, state: .Active, capacity_days: 20.0,
+    })?
+}
+
+/// Writes a decision, and gives it with its sid only, as the Rust planner does.
+priv fn decide(d: Decision) -> Decision needs { sql.Db, store.Place, std.sys.Clock } fails { rpcbin.Fault } {
+    let out = d.clone()
+    out.sid = .Some(store.set(d)?)
+    out
+}
+
+priv fn session(sid: str) -> FocusSession needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    if store.find<FocusSession>(sid)? is .Some(s) { s } else { fail planner.missing("focus session `$sid`") }
+}

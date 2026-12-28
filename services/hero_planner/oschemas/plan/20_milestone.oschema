@@ -1,0 +1,15 @@
+# hero_planner.plan — Milestone
+
+# Milestone [rootobject]
+# A point in time where something must be true: a release, launch, gate, event or deadline.
+Milestone = {
+  project_sid:  str @index @ref(project:Project)
+  code:         str
+  title:        str @nonblank
+  description:  str
+  kind:         MilestoneKind = "release"
+  target_date?: otime
+  owner_sid:    str @ref(project:Member)  # ""=none
+  budget?:      f64                       # project currency
+  state:        WorkState = "planned"
+}

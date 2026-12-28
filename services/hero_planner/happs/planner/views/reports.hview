@@ -1,0 +1,113 @@
+# Planner — Reports: weekly, status, and full project reports (Markdown preview + PDF/DOCX/ebook build & download).
+view reports "Reports"
+
+import "widgets/planner_shell"
+
+use hero_planner.project
+use hero_planner.report
+
+state proj: string = "" route
+state kind: string = "weekly"
+state out_path: string = ""
+state md_path: string = ""
+state pdf_path: string = ""
+state docx_path: string = ""
+state ebook_path: string = ""
+
+query projects_q = hero_planner.project.project_list_full()
+
+let pj_rows = projects_q.?value.orValue([])
+let pj_sids = pj_rows.map(p, string(p.?sid.orValue("0000")))
+let pj_names = pj_rows.map(p, string(p.name))
+let active_proj = proj != "" && proj in pj_sids ? proj : pj_sids.first().orValue("")
+
+query md_q = hero_planner.report.report_markdown(req={
+    project_sid = active_proj,
+    kind = json.decode(json.encode(kind), hero_planner/report/ReportKind).orValue("weekly")
+})
+    when active_proj != ""
+
+let md_text = md_q.?value.orValue("")
+
+action build_report = call hero_planner.report.report_build(req={
+    project_sid = active_proj,
+    kind = json.decode(json.encode(kind), hero_planner/report/ReportKind).orValue("weekly")
+})
+    on ok
+        set out_path = result.out_path
+        set md_path = result.md_path
+        set pdf_path = result.pdf_path
+        set docx_path = result.docx_path
+        set ebook_path = result.ebook_path
+        toast success "Report built"
+    on err: toast danger err.message
+
+action download_artifact(path: string) = call hero_planner.report.report_download(path=path)
+    on ok
+        save {name=result.filename, data=result.content_base64}
+        toast success ("Saved " + result.filename)
+    on err: toast danger err.message
+
+PlannerShell page="reports" proj=active_proj projects=pj_rows.map(p, {sid=string(p.?sid.orValue("0000")), name=string(p.name)}) loaded=projects_q.?value.hasValue()
+    PageHead title="Reports" sub="Weekly, status, and full reports as Markdown, PDF, DOCX, and HTML ebook."
+        Row gap=2 align=center
+            if size(pj_rows) > 1
+                Select value=active_proj options=pj_sids labels=pj_names width="200px"
+                    on change
+                        set proj = value
+                        set out_path = ""
+                        set pdf_path = ""
+                        set docx_path = ""
+                        set ebook_path = ""
+            Button (build_report.running ? "Building…" : "Build PDF, DOCX & Ebook") tone=primary size=sm disabled=(active_proj == "" || build_report.running)
+                on click: build_report()
+
+    LoadError of=projects_q title="Could not load your projects" method="hero_planner.project.project_list_full" retry=true
+        on retry: reload projects_q
+    if projects_q.loading && !projects_q.?value.hasValue()
+        Skeleton rows=6
+    elif active_proj == "" && projects_q.?value.hasValue()
+        EmptyState "No project selected" icon="doc"
+    elif active_proj != ""
+        Row gap=3 align=center wrap=true
+            Segmented value=kind options=["weekly", "status", "full"] labels=["Weekly", "Status", "Full"]
+                on change
+                    set kind = value
+                    set out_path = ""
+                    set md_path = ""
+                    set pdf_path = ""
+                    set docx_path = ""
+                    set ebook_path = ""
+            Text (kind == "weekly" ? "Signals, focus, decisions, next milestone, money" : (kind == "status" ? "Purpose to money, for a board or funder" : "Every item, link, and ledger entry")) size=14 tone=mut
+
+        if out_path != ""
+            Card title="Built Artifacts"
+                Column gap=2
+                    Row gap=2 wrap=true
+                        if ebook_path != ""
+                            Button "Download Ebook (HTML)" size=sm disabled=download_artifact.running
+                                on click: download_artifact(path=ebook_path)
+                        if pdf_path != ""
+                            Button "Download PDF" size=sm disabled=download_artifact.running
+                                on click: download_artifact(path=pdf_path)
+                        if docx_path != ""
+                            Button "Download DOCX" size=sm disabled=download_artifact.running
+                                on click: download_artifact(path=docx_path)
+                        if md_path != ""
+                            Button "Download Markdown" size=sm disabled=download_artifact.running
+                                on click: download_artifact(path=md_path)
+                    Text ("Output directory: " + out_path) size=14 tone=mut mono=true
+
+        LoadError of=md_q title="Could not generate report preview" method="hero_planner.report.report_markdown" retry=true
+            on retry: reload md_q
+
+        Card title="Markdown Preview"
+            slot actions
+                if md_text != ""
+                    CopyButton md_text label="Copy Markdown" size="sm"
+            if md_q.loading && md_text == ""
+                Spinner label="Writing report…"
+            elif md_text != ""
+                Markdown md_text
+            elif md_q.?value.hasValue()
+                EmptyState "No report preview available."

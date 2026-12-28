@@ -1,0 +1,20 @@
+/// What the domain `board` does. This file is yours: `oschema` made it once, and never writes it again.
+namespace planner.board
+
+pub layer BoardApi.Live: BoardApi needs { sql.Db, store.Place, std.sys.Clock } {
+    fn card_move(req: CardMoveReq) -> Card fails { rpcbin.Fault } {
+        let .Some(card) = store.find<Card>(req.card_sid)? else { fail planner.missing("card `${req.card_sid}`") }
+        let board: Board = store.get(card.board_sid)?
+        if !board.columns.any({ c => c.name == req.column }) { fail store.refused("board `${board.name}` has no column `${req.column}`") }
+        let position = req.position
+        if position < 0.0 {
+            let last = 0.0
+            for c in planner.in_project<Card>(card.project_sid)? { if c.board_sid == card.board_sid && c.column == req.column && c.position > last { last = c.position } }
+            position = last + 1.0
+        }
+        card.column = req.column.clone()
+        card.position = position
+        let _ = store.set(card)?
+        card
+    }
+}

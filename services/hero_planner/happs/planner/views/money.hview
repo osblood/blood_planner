@@ -1,0 +1,203 @@
+# Planner — Money: Cost Centers & Revenue Centers for a project.
+view money "Money"
+
+import "widgets/planner_shell"
+
+use hero_planner.project
+use hero_planner.money
+
+state proj: string = "" route
+
+# New Cost Center form state
+state cc_name: string = ""
+state cc_kind: string = "department"
+state cc_budget: int = 0
+state cc_currency: string = ""
+state cc_owner: string = ""
+state cc_desc: string = ""
+
+# New Revenue Center form state
+state rc_name: string = ""
+state rc_kind: string = "deal"
+state rc_expected: int = 0
+state rc_currency: string = ""
+state rc_owner: string = ""
+state rc_desc: string = ""
+
+query projects_q = hero_planner.project.project_list_full()
+query members_q = hero_planner.project.member_list_full()
+query cc_q = hero_planner.money.cost_center_list_full()
+query rc_q = hero_planner.money.revenue_center_list_full()
+
+let pj_rows = projects_q.?value.orValue([])
+let pj_sids = pj_rows.map(p, string(p.?sid.orValue("0000")))
+let pj_names = pj_rows.map(p, string(p.name))
+let active_proj = proj != "" && proj in pj_sids ? proj : pj_sids.first().orValue("")
+let active_currency = pj_rows.filter(p, string(p.?sid.orValue("0000")) == active_proj).map(p, string(p.currency)).first().orValue("EUR")
+
+let mem = members_q.?value.orValue([]).filter(m, m.project_sid == active_proj)
+let mem_sids = mem.map(m, string(m.?sid.orValue("0000")))
+let mem_names = mem.map(m, string(m.name))
+let owner_opts = [""] + mem_sids
+let owner_labels = ["No owner"] + mem_names
+
+let cc_rows = cc_q.?value.orValue([]).filter(c, c.project_sid == active_proj)
+let rc_rows = rc_q.?value.orValue([]).filter(r, r.project_sid == active_proj)
+
+let kind_opts = ["department", "initiative", "deal", "product", "other"]
+let kind_labels = ["Department", "Initiative", "Deal", "Product", "Other"]
+
+action add_cost_center = call hero_planner.money.cost_center_set(data={
+    project_sid = active_proj,
+    name = cc_name.trim(),
+    kind = cc_kind,
+    budget = double(cc_budget),
+    currency = cc_currency.trim(),
+    owner_sid = cc_owner,
+    description = cc_desc.trim()
+})
+    on ok
+        set cc_name = ""
+        set cc_budget = 0
+        set cc_currency = ""
+        set cc_desc = ""
+        toast success "Cost center added"
+        reload cc_q
+    on err: toast danger err.message
+
+action delete_cost_center(sid: string, name: string) = call hero_planner.money.cost_center_delete(sid=sid)
+    confirm {title="Delete cost center " + name + "?", effect="Removes this cost center from the project.", verb="Delete"}
+    on ok
+        toast warning ("Deleted cost center " + name)
+        reload cc_q
+    on err: toast danger err.message
+
+action add_revenue_center = call hero_planner.money.revenue_center_set(data={
+    project_sid = active_proj,
+    name = rc_name.trim(),
+    kind = rc_kind,
+    expected = double(rc_expected),
+    currency = rc_currency.trim(),
+    owner_sid = rc_owner,
+    description = rc_desc.trim()
+})
+    on ok
+        set rc_name = ""
+        set rc_expected = 0
+        set rc_currency = ""
+        set rc_desc = ""
+        toast success "Revenue center added"
+        reload rc_q
+    on err: toast danger err.message
+
+action delete_revenue_center(sid: string, name: string) = call hero_planner.money.revenue_center_delete(sid=sid)
+    confirm {title="Delete revenue center " + name + "?", effect="Removes this revenue center from the project.", verb="Delete"}
+    on ok
+        toast warning ("Deleted revenue center " + name)
+        reload rc_q
+    on err: toast danger err.message
+
+PlannerShell page="money" proj=active_proj projects=pj_rows.map(p, {sid=string(p.?sid.orValue("0000")), name=string(p.name)}) loaded=projects_q.?value.hasValue()
+    PageHead title="Money" sub="Cost centers (budgets) and revenue centers (expected income) for this project."
+        Row gap=2 align=center
+            if size(pj_rows) > 1
+                Select value=active_proj options=pj_sids labels=pj_names width="200px"
+                    on change: set proj = value
+            Button "Refresh" size=sm
+                on click
+                    reload projects_q
+                    reload cc_q
+                    reload rc_q
+                    reload members_q
+
+    LoadError of=projects_q title="Could not load your projects" method="hero_planner.project.project_list_full" retry=true
+        on retry: reload projects_q
+    if projects_q.loading && !projects_q.?value.hasValue()
+        Skeleton rows=6
+    elif active_proj == "" && projects_q.?value.hasValue()
+        EmptyState "No project selected" icon="chart"
+    elif active_proj != ""
+        LoadError of=cc_q title="Could not load cost centers" method="hero_planner.money.cost_center_list_full" retry=true
+            on retry: reload cc_q
+        LoadError of=rc_q title="Could not load revenue centers" method="hero_planner.money.revenue_center_list_full" retry=true
+            on retry: reload rc_q
+
+        if cc_q.loading && !cc_q.?value.hasValue()
+            Skeleton rows=4
+        elif cc_q.?value.hasValue()
+            Card title=("Cost Centers (" + string(size(cc_rows)) + ")")
+                Column gap=3
+                    Row gap=2 align=end wrap=true
+                        Field label="Name"
+                            TextInput value<=>cc_name placeholder="e.g. Engineering, Marketing" width="200px"
+                        Field label="Kind"
+                            Select value<=>cc_kind options=kind_opts labels=kind_labels width="140px"
+                        Field label=("Budget (" + (cc_currency.trim() != "" ? cc_currency.trim() : active_currency) + ")")
+                            NumberInput value<=>cc_budget min=0 max=999999999 width="130px"
+                        Field label="Currency"
+                            TextInput value<=>cc_currency placeholder=active_currency width="85px"
+                        if size(mem_sids) > 0
+                            Field label="Owner"
+                                Select value<=>cc_owner options=owner_opts labels=owner_labels width="160px"
+                        Field label="Description"
+                            TextInput value<=>cc_desc placeholder="Optional notes" width="200px"
+                        Button "Add Cost Center" tone=primary disabled=(cc_name.trim() == "" || add_cost_center.running)
+                            on click: add_cost_center()
+
+                    Table cc_rows as c key=c.?sid.orValue("0000") density="compact" narrow=0 page_size=20
+                        Col "Name" by=c.name
+                            Column gap=0.5
+                                Text c.name weight=medium
+                                if c.description != ""
+                                    Text c.description size=14 tone=mut
+                        Col "Kind" by=c.kind width="120px"
+                            Badge (c.kind != "" ? c.kind : "general")
+                        Col "Budget" by=c.budget width="140px" align=right
+                            Text (string(int(c.budget)) + " " + (c.currency != "" ? c.currency : active_currency)) mono=true weight=medium
+                        Col "Owner" by=c.owner_sid width="140px"
+                            Text mem_names[?(mem_sids.indexOf(c.owner_sid))].orValue("—") size=14 tone=mut
+                        Col "" width="85px" align=right
+                            Button "Delete" size=sm tone=danger disabled=delete_cost_center.running
+                                on click: delete_cost_center(sid=string(c.?sid.orValue("0000")), name=c.name)
+                        empty
+                            EmptyState "No cost centers yet. Add a budget bucket above (e.g. Engineering, Operations, Marketing)."
+
+        if rc_q.loading && !rc_q.?value.hasValue()
+            Skeleton rows=4
+        elif rc_q.?value.hasValue()
+            Card title=("Revenue Centers (" + string(size(rc_rows)) + ")")
+                Column gap=3
+                    Row gap=2 align=end wrap=true
+                        Field label="Name"
+                            TextInput value<=>rc_name placeholder="e.g. Enterprise Licenses, Consulting" width="200px"
+                        Field label="Kind"
+                            Select value<=>rc_kind options=kind_opts labels=kind_labels width="140px"
+                        Field label=("Expected (" + (rc_currency.trim() != "" ? rc_currency.trim() : active_currency) + ")")
+                            NumberInput value<=>rc_expected min=0 max=999999999 width="130px"
+                        Field label="Currency"
+                            TextInput value<=>rc_currency placeholder=active_currency width="85px"
+                        if size(mem_sids) > 0
+                            Field label="Owner"
+                                Select value<=>rc_owner options=owner_opts labels=owner_labels width="160px"
+                        Field label="Description"
+                            TextInput value<=>rc_desc placeholder="Optional notes" width="200px"
+                        Button "Add Revenue Center" disabled=(rc_name.trim() == "" || add_revenue_center.running)
+                            on click: add_revenue_center()
+
+                    Table rc_rows as r key=r.?sid.orValue("0000") density="compact" narrow=0 page_size=20
+                        Col "Name" by=r.name
+                            Column gap=0.5
+                                Text r.name weight=medium
+                                if r.description != ""
+                                    Text r.description size=14 tone=mut
+                        Col "Kind" by=r.kind width="120px"
+                            Badge (r.kind != "" ? r.kind : "general")
+                        Col "Expected" by=r.expected width="140px" align=right
+                            Text (string(int(r.expected)) + " " + (r.currency != "" ? r.currency : active_currency)) mono=true weight=medium
+                        Col "Owner" by=r.owner_sid width="140px"
+                            Text mem_names[?(mem_sids.indexOf(r.owner_sid))].orValue("—") size=14 tone=mut
+                        Col "" width="85px" align=right
+                            Button "Delete" size=sm tone=danger disabled=delete_revenue_center.running
+                                on click: delete_revenue_center(sid=string(r.?sid.orValue("0000")), name=r.name)
+                        empty
+                            EmptyState "No revenue centers yet. Add an expected revenue stream above."

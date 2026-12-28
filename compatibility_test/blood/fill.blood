@@ -1,0 +1,108 @@
+/// Many writers at once, a server that is killed under them, and what two servers read of one file.
+namespace compat
+
+priv const WRITERS: u64 = 16
+
+/// A project with a board, for the cards of [[fill]].
+priv fn place_of_cards(peer: rpcbin.Peer) -> (str, str) needs { std.sys.Net, std.sys.Clock } fails { rpcbin.Fault } {
+    provide { planner.project.ProjectApi.Remote(peer), planner.board.BoardRows.Remote(peer) } {
+        let p = planner.project.ProjectApi.project_create(planner.project.ProjectCreateReq { name: "test_ Fill ${std.sys.Clock.wall().ns}", lead: planner.project.MemberSpec { name: "Ana" } })?
+        let sid = p.sid ?? ""
+        (sid.clone(), planner.board.BoardRows.board_set(planner.board.Board { project_sid: sid.clone(), name: "test_ Fill" })?)
+    }
+}
+
+/// The sids of the cards that the server said it wrote. A server that is gone ends it.
+priv fn write_cards(peer: rpcbin.Peer, project: str, board: str, from: u64, n: u64) -> Vec<str> needs { std.sys.Net } {
+    let out: Vec<str> = []
+    provide { planner.board.BoardRows.Remote(peer) } {
+        for i in from..from + n {
+            let card = planner.board.Card { project_sid: project.clone(), board_sid: board.clone(), column: "Backlog", position: i.to_f64(), title: "test_ $i", owner_sid: "" }
+            let sid: str = try { planner.board.BoardRows.card_set(card)? } catch { rpcbin.Fault { .. } => break }
+            out.push(sid)
+        }
+    }
+    out
+}
+
+priv fn write_all(peer: rpcbin.Peer, n: u64) -> Vec<str> needs { std.sys.Net, std.sys.Clock, std.tasks.Tasks } fails { rpcbin.Fault } {
+    let (project, board) = place_of_cards(peer)?
+    let each = n / WRITERS
+    let all: Vec<str> = []
+    scope {
+        let tasks = [fork { write_cards(peer, project, board, w * each, each) } for w in 0..WRITERS]
+        for t in move tasks { if std.tasks.Task.join(move t) is .Ok(sids) { for sid in sids { all.push(sid.clone()) } } }
+    }
+    all
+}
+
+/// How many of these cards the server does not have.
+priv fn lost(peer: rpcbin.Peer, sids: Vec<str>) -> u64 needs { std.sys.Net } fails { rpcbin.Fault } {
+    let there: Set<str> = Set.new()
+    provide { planner.board.BoardRows.Remote(peer) } { for s in planner.board.BoardRows.card_list()? { let _ = there.insert(s.clone()) } }
+    let n: u64 = 0
+    for s in sids { if !there.contains(s) { n += 1 } }
+    n
+}
+
+/// `n` cards by 16 writers at once: each gets a sid of its own, and all of them are there after it.
+pub fn fill(peer: rpcbin.Peer, n: u64) -> u8 needs { std.sys.Net, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks } fails { rpcbin.Fault } {
+    let started = std.sys.Clock.now()
+    let sids = write_all(peer, n)?
+    let took = (std.sys.Clock.now() - started) / 1000000
+    let own: Set<str> = Set.new()
+    for s in sids { let _ = own.insert(s.clone()) }
+    let gone = lost(peer, sids)?
+    std.sys.Stdio.eprintln("${sids.len()} rows by $WRITERS writers in $took ms, ${own.len()} sids, $gone lost")
+    if sids.len() == n / WRITERS * WRITERS && own.len() == sids.len() && gone == 0 { 0 } else { 1 }
+}
+
+/// A card with 4 MB of notes: more than a call from another Hero may be, and allowed on this socket.
+pub fn large(peer: rpcbin.Peer) -> u8 needs { std.sys.Net, std.sys.Stdio, std.sys.Clock } fails { rpcbin.Fault } {
+    let (project, board) = place_of_cards(peer)?
+    let notes = ""
+    for _ in 0..262144 { notes.push("sixteen letters ") }
+    provide { planner.board.BoardRows.Remote(peer) } {
+        let sid: str = planner.board.BoardRows.card_set(planner.board.Card { project_sid: project.clone(), board_sid: board.clone(), column: "Backlog", title: "test_ large", notes: notes.clone(), owner_sid: "" })?
+        let same = planner.board.BoardRows.card_get(sid)?.notes == notes
+        let _ = planner.board.BoardRows.card_delete(sid)?
+        std.sys.Stdio.eprintln("a call of ${notes.len()} bytes ${if same { "came back whole" } else { "came back different" }}")
+        if same { 0 } else { 1 }
+    }
+}
+
+/// Writes until the server is killed, waits until it is there again, and looks for every row that it
+/// had said was written.
+pub fn crash(peer: rpcbin.Peer) -> u8 needs { std.sys.Net, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks } fails { rpcbin.Fault } {
+    let sids = write_all(peer, 1600000)?
+    for _ in 0..100 {
+        std.sys.Clock.sleep(std.time.millis(200))
+        let there: bool = try { let _ = rpcbin.info(peer.path)?; true } catch { rpcbin.Fault { .. } => false }
+        if there {
+            let gone = lost(peer, sids)?
+            std.sys.Stdio.eprintln("the server was killed after ${sids.len()} rows; $gone of them are lost")
+            return if gone == 0 && sids.len() > 0 { 0 } else { 1 }
+        }
+    }
+    std.sys.Stdio.eprintln("the server did not come back")
+    1
+}
+
+/// The demo project and one with cards, which stay: something to look at with another server.
+pub fn leave(peer: rpcbin.Peer) -> u8 needs { std.sys.Net, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks } fails { rpcbin.Fault } {
+    provide { planner.system.SystemApi.Remote(peer) } { let _ = planner.system.SystemApi.system_demo_project()? }
+    fill(peer, 160)?
+}
+
+/// Everything in every project, and what is worked out of it, one line each.
+pub fn exports(peer: rpcbin.Peer) -> u8 needs { std.sys.Net, std.sys.Stdio, std.sys.Clock } fails { rpcbin.Fault } {
+    provide { planner.project.ProjectApi.Remote(peer), planner.project.ProjectRows.Remote(peer), planner.track.TrackApi.Remote(peer), planner.board.BoardRows.Remote(peer) } {
+        for sid in planner.project.ProjectRows.project_list()? {
+            say("$sid = ${line_of(planner.project.ProjectApi.project_export(sid)?)}")
+            say("$sid overview = ${line_of(std.json.encode(planner.track.TrackApi.track_overview(sid)?))}")
+            // Through the index of the file.
+            say("$sid cards = ${line_of(std.json.encode(planner.board.BoardRows.card_find(.Some(planner.board.CardFindParams { project_sid: is(sid) }))?))}")
+        }
+    }
+    0
+}

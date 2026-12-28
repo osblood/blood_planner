@@ -1,0 +1,19 @@
+/// The rules of `money` that its schema cannot say. This file is yours: `oschema` made it once.
+///
+/// `fn before(was: Option<Self>, mut x: Self) fails { rpcbin.Fault }` looks at a row before it is
+/// written: it refuses the row, or puts it right. `fn same(x: Self) -> Vec<store.Cell>` says which
+/// values make two rows the same one. Without them a type has only the rules of the schema.
+namespace planner.money
+
+impl store.Rules for CostCenter {}
+impl store.Rules for CurrencyRate {
+    /// `usd` and `USD ` are one currency, and a rate converts something.
+    fn before(mut x: Self) fails { rpcbin.Fault } {
+        x.code = std.text.upper(std.text.trim(x.code))
+        if !(x.rate > 0.0 && x.rate <= std.f64.MAX) {
+            fail store.refused_as("rate: must be above zero (units of ${x.code} per 1 unit of the project currency), got ${planner.number_text(x.rate)}", "{\"field\":\"rate\",\"reason\":\"not_positive\"}")
+        }
+    }
+}
+impl store.Rules for Entry {}
+impl store.Rules for RevenueCenter {}

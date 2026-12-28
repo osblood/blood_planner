@@ -1,0 +1,268 @@
+# Planner — Repos: linked Foundry repositories, live issues, quick issue creation, and link health check.
+view repos "Repos"
+
+import "widgets/planner_shell"
+
+use hero_planner.project
+use hero_planner.code
+use hero_foundry.issues
+
+state proj: string = "" route
+state new_repo: string = ""
+state new_note: string = ""
+state pick_repo: string = ""
+
+# Issue creation & browsing for a linked Foundry repo
+state issue_repo: string = ""
+state iss_title: string = ""
+state iss_type: string = "task"
+state iss_prio: string = "major"
+state iss_body: string = ""
+state iss_labels: string = ""
+state iss_filter_type: string = "all"
+state iss_filter_status: string = "all"
+
+query projects_q = hero_planner.project.project_list_full()
+query foundry_q = hero_planner.code.foundry_repos()
+query code_links_q = hero_planner.code.code_link_list_full()
+query issue_projs_q = hero_foundry.issues.project_list()
+
+let pj_rows = projects_q.?value.orValue([])
+let pj_sids = pj_rows.map(p, string(p.?sid.orValue("0000")))
+let pj_names = pj_rows.map(p, string(p.name))
+let active_proj = proj != "" && proj in pj_sids ? proj : pj_sids.first().orValue("")
+
+query repos_q = hero_planner.code.code_repos(project_sid=active_proj)
+    when active_proj != ""
+
+query check_q = hero_planner.code.code_check(project_sid=active_proj)
+    when active_proj != ""
+
+let repo_rows = repos_q.?value.orValue([])
+let linked_repo_names = repo_rows.map(r, r.repo)
+let active_issue_repo = issue_repo != "" && issue_repo in linked_repo_names ? issue_repo : linked_repo_names.first().orValue("")
+let issue_projs = issue_projs_q.?value.orValue([])
+let matched_issue_proj = issue_projs.filter(p, p.id == active_issue_repo || p.foundry == active_issue_repo || p.slug == active_issue_repo).map(p, p.id).first().orValue("")
+let active_issue_project_id = active_issue_repo == "" ? "" : (matched_issue_proj != "" ? matched_issue_proj : (active_issue_repo.contains("/") ? active_issue_repo : active_issue_repo + "/" + active_issue_repo))
+
+query issues_q = hero_foundry.issues.issue_list(req={project = active_issue_project_id})
+    when active_issue_project_id != ""
+
+let problems = check_q.?value.orValue([])
+let foundry_rows = foundry_q.?value.orValue([])
+let foundry_names = foundry_rows.map(r, r.name).filter(n, n != "")
+
+let all_issues = issues_q.?value.orValue([])
+let shown_issues = all_issues.filter(i,
+    (iss_filter_type == "all" || string(i.?issue_type.orValue("task")) == iss_filter_type) &&
+    (iss_filter_status == "all" || string(i.status) == iss_filter_status)
+)
+
+let issue_type_opts = ["task", "feature", "bug", "story", "changerequest", "requirement", "epic", "question", "docs"]
+let issue_type_labels = ["Task", "Feature", "Bug", "Story", "Change Request", "Requirement", "Epic", "Question", "Docs"]
+let issue_type_filter_opts = ["all"] + issue_type_opts
+let issue_type_filter_labels = ["All types"] + issue_type_labels
+
+let prio_opts = ["critical", "major", "minor", "low"]
+let prio_labels = ["Critical", "Major", "Minor", "Low"]
+
+let status_filter_opts = ["all", "open", "in_progress", "closed"]
+let status_filter_labels = ["All statuses", "Open", "In progress", "Closed"]
+
+# Project-level links so we know which repo rows can be unlinked directly from the project.
+let own_links = code_links_q.?value.orValue([]).filter(c, c.project_sid == active_proj && string(c.item_kind) == "project")
+let own_repo_names = own_links.map(c, c.repo)
+let own_link_sids = own_links.map(c, string(c.?sid.orValue("0000")))
+
+let target_repo = new_repo.trim() != "" ? new_repo.trim() : pick_repo
+let empty_strs: [string] = []
+let parsed_labels = iss_labels.trim() == "" ? empty_strs : iss_labels.split(",").map(s, s.trim()).filter(s, s != "")
+
+action link_repo = call hero_planner.code.code_link_set(data={
+    project_sid = active_proj,
+    item_kind = "project",
+    item_sid = active_proj,
+    repo = target_repo,
+    path = "",
+    milestone = "",
+    issue = 0,
+    note = new_note.trim()
+})
+    on ok
+        set issue_repo = target_repo
+        set new_repo = ""
+        set pick_repo = ""
+        set new_note = ""
+        toast success ("Linked repo " + target_repo)
+        reload repos_q
+        reload code_links_q
+        reload check_q
+    on err: toast danger err.message
+
+action unlink_repo(sid: string, repo: string) = call hero_planner.code.code_link_delete(sid=sid)
+    confirm {title="Unlink " + repo + "?", effect="Removes the link from this project. Foundry is not touched.", verb="Unlink"}
+    on ok
+        toast warning ("Unlinked " + repo)
+        reload repos_q
+        reload code_links_q
+        reload check_q
+    on err: toast danger err.message
+
+action create_issue = call hero_foundry.issues.issue_create(req={
+    project = active_issue_project_id,
+    title = iss_title.trim(),
+    body = iss_body.trim(),
+    issue_type = json.decode(json.encode(iss_type), hero_foundry/issues/IssueType).orValue("task"),
+    priority = json.decode(json.encode(iss_prio), hero_foundry/issues/Priority).orValue("major"),
+    labels = parsed_labels,
+    assignees = empty_strs
+})
+    on ok
+        set iss_title = ""
+        set iss_body = ""
+        set iss_labels = ""
+        toast success ("Created " + iss_type + " issue in " + active_issue_repo)
+        reload issues_q
+        reload repos_q
+    on err: toast danger err.message
+
+PlannerShell page="repos" proj=active_proj projects=pj_rows.map(p, {sid=string(p.?sid.orValue("0000")), name=string(p.name)}) loaded=projects_q.?value.hasValue()
+    PageHead title="Repos" sub="Foundry repositories linked to this project: reachability, issues by type, and link checks."
+        Row gap=2 align=center
+            if size(pj_rows) > 1
+                Select value=active_proj options=pj_sids labels=pj_names width="200px"
+                    on change: set proj = value
+            Button "Refresh" size=sm
+                on click
+                    reload projects_q
+                    reload repos_q
+                    reload check_q
+                    reload foundry_q
+                    reload issues_q
+
+    LoadError of=projects_q title="Could not load your projects" method="hero_planner.project.project_list_full" retry=true
+        on retry: reload projects_q
+    if projects_q.loading && !projects_q.?value.hasValue()
+        Skeleton rows=6
+    elif active_proj == "" && projects_q.?value.hasValue()
+        EmptyState "No project selected" icon="code"
+    elif active_proj != ""
+        LoadError of=repos_q title="Could not load linked repositories" method="hero_planner.code.code_repos" retry=true
+            on retry: reload repos_q
+
+        if repos_q.loading && !repos_q.?value.hasValue()
+            Skeleton rows=4
+        elif repos_q.?value.hasValue()
+            Card title="Link a Foundry Repository"
+                Row gap=2 align=end wrap=true
+                    if size(foundry_names) > 0
+                        Field label="Pick from Foundry"
+                            Select value<=>pick_repo options=foundry_names placeholder="Choose a repo…" width="220px"
+                    Field label="Or type repo name"
+                        TextInput value<=>new_repo placeholder="org/repo or repo name" width="220px"
+                    Field label="Note (optional)"
+                        TextInput value<=>new_note placeholder="What this repo does for the project" width="240px"
+                    Button "Link Repo" tone=primary disabled=(target_repo == "" || link_repo.running)
+                        on click: link_repo()
+
+            Card title=("Linked Repositories (" + string(size(repo_rows)) + ")")
+                Table repo_rows as r key=r.repo density="compact" narrow=0 page_size=20
+                    Col "Repo" by=r.repo
+                        Column gap=0.5
+                            Text r.repo mono=true weight=medium
+                            if r.description != ""
+                                Text r.description size=14 tone=mut
+                    Col "Used By" by=size(r.used_by) width="95px" align=right
+                        Text (size(r.used_by) > 0 ? (string(size(r.used_by)) + " item(s)") : "project") size=14 tone=mut
+                    Col "Issues" by=r.open_issues width="120px"
+                        if r.issues_known
+                            Text (string(r.closed_issues) + " / " + string(r.open_issues + r.closed_issues) + " closed") size=14 mono=true
+                        else
+                            Text "—" size=12 tone=mut
+                    Col "Last Commit" by=r.?last_commit.?message.orValue("")
+                        if r.?last_commit.?id.orValue("") != ""
+                            Column gap=0.5
+                                Text r.?last_commit.?message.orValue("") size=14
+                                Text r.?last_commit.?author.orValue("") size=11 tone=mut
+                        else
+                            Text "—" size=12 tone=mut
+                    Col "State" by=string(r.reachable) filter=true width="115px"
+                        Badge (r.reachable ? "reachable" : "not reachable") tone=(r.reachable ? "success" : "warning")
+                    Col "" width="165px" align=right
+                        Row gap=1 align=center
+                            Button (active_issue_repo == r.repo ? "Selected" : "Issues") size=sm icon=(active_issue_repo == r.repo ? "check" : "") tone=neutral
+                                on click: set issue_repo = r.repo
+                            if r.repo in own_repo_names
+                                Button "Unlink" size=sm tone=danger disabled=unlink_repo.running
+                                    on click: unlink_repo(sid=own_link_sids[?(own_repo_names.indexOf(r.repo))].orValue(""), repo=r.repo)
+                    empty
+                        EmptyState "No repos linked yet. Link the Foundry repos where this project's code, specs, and docs live."
+
+        if active_issue_repo != ""
+            Card title=("Add Issue to " + active_issue_repo)
+                Column gap=3
+                    Row gap=2 align=end wrap=true
+                        if size(linked_repo_names) > 1
+                            Field label="Repository"
+                                Select value=active_issue_repo options=linked_repo_names width="200px"
+                                    on change: set issue_repo = value
+                        Field label="Type"
+                            Select value<=>iss_type options=issue_type_opts labels=issue_type_labels width="155px"
+                        Field label="Priority"
+                            Select value<=>iss_prio options=prio_opts labels=prio_labels width="120px"
+                        Field label="Title"
+                            TextInput value<=>iss_title placeholder="Short summary of the issue" width="280px"
+                        Field label="Labels (comma-separated)"
+                            TextInput value<=>iss_labels placeholder="e.g. ui, v1" width="180px"
+                    Row gap=2 align=end wrap=true
+                        Field label="Description"
+                            TextInput value<=>iss_body placeholder="Details, acceptance criteria, or reproduction steps…" width="520px"
+                        Button "Create Issue" tone=primary disabled=(iss_title.trim() == "" || create_issue.running)
+                            on click: create_issue()
+
+            Card title=("Issues in " + active_issue_repo + (issues_q.?value.hasValue() ? " (" + string(size(shown_issues)) + ")" : ""))
+                slot actions
+                    Row gap=2 align=center
+                        Select value<=>iss_filter_type options=issue_type_filter_opts labels=issue_type_filter_labels width="145px"
+                        Select value<=>iss_filter_status options=status_filter_opts labels=status_filter_labels width="135px"
+                        Button "Refresh" size=sm
+                            on click: reload issues_q
+                LoadError of=issues_q title="Could not load Foundry issues" method="hero_foundry.issues.issue_list" retry=true
+                    on retry: reload issues_q
+                if issues_q.loading && !issues_q.?value.hasValue()
+                    Skeleton rows=4
+                elif issues_q.?value.hasValue()
+                    Table shown_issues as i key=i.sid density="compact" narrow=0 page_size=20
+                        Col "#" by=i.?number.orValue(0) width="60px" align=right
+                            Text ("#" + string(i.?number.orValue(0))) mono=true size=14 tone=mut
+                        Col "Type" by=string(i.?issue_type.orValue("task")) width="125px"
+                            Badge string(i.?issue_type.orValue("task")) tone=(string(i.?issue_type.orValue("task")) == "bug" ? "danger" : string(i.?issue_type.orValue("task")) == "feature" || string(i.?issue_type.orValue("task")) == "story" || string(i.?issue_type.orValue("task")) == "epic" ? "info" : string(i.?issue_type.orValue("task")) == "changerequest" || string(i.?issue_type.orValue("task")) == "question" ? "warning" : "neutral")
+                        Col "Priority" by=string(i.?priority.orValue("minor")) width="95px"
+                            Badge string(i.?priority.orValue("minor")) tone=(string(i.?priority.orValue("minor")) == "critical" ? "danger" : string(i.?priority.orValue("minor")) == "major" ? "warning" : "neutral")
+                        Col "Title" by=i.title
+                            Column gap=0.5
+                                Text i.title weight=medium
+                                if i.body != ""
+                                    Text i.body size=14 tone=mut
+                        Col "Status" by=string(i.status) width="110px"
+                            Badge string(i.status) tone=(string(i.status) == "closed" ? "success" : string(i.status) == "in_progress" ? "info" : "neutral")
+                        empty
+                            EmptyState "No issues yet in this repository. Create one above."
+
+        Card title="Link Check"
+            slot actions
+                Button "Run Again" size=sm
+                    on click: reload check_q
+            # Green only when the check answered: a check that failed says so.
+            LoadError of=check_q title="Could not check the links" method="hero_planner.code.code_check" retry=true
+                on retry: reload check_q
+            if check_q.loading
+                Spinner label="Checking links against Foundry…"
+            elif check_q.?value.hasValue() && size(problems) == 0
+                Alert "Every link points at something Foundry has." tone=success
+            elif check_q.?value.hasValue()
+                Table problems as pr key=pr.link_sid density="compact" narrow=0 page_size=20
+                    Col "Link SID" by=pr.link_sid width="120px"
+                        Text pr.link_sid mono=true
+                    Col "Problem" by=pr.problem
+                        Text pr.problem tone=danger

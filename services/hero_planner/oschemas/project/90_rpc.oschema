@@ -1,0 +1,86 @@
+# hero_planner.project — custom RPCs
+
+Whoami = {
+  key:    str  # caller's router-verified key; ""=the box itself or anonymous
+  is_box: bool
+}
+
+# Lead member fields supplied when creating a project.
+MemberSpec = {
+  name:   str @nonblank
+  about:  str
+  email:  str
+  pubkey: str
+}
+
+# Parameters for creating a new project with its lead and optional template.
+ProjectCreateReq = {
+  name:        str @nonblank
+  description: str
+  currency:    str        # ""=EUR
+  lead:        MemberSpec
+  from_template: str      # project sid; ""=empty project
+}
+
+ProjectCloneReq = {
+  project_sid: str
+  name:        str @nonblank
+  structure_only: bool    # true=template copy: no people, money, cards
+}
+
+CodeNextReq = {
+  project_sid: str
+  kind:        ItemKind
+  prefix:      str      # ""=the kind's letter; swot: S | W | O | T
+}
+
+PurposeReviewReq = {
+  project_sid: str
+  by:          [str] # member sids who agreed
+  note:        str
+}
+
+FocusOpenReq = {
+  project_sid:  str
+  participants: [str]
+  closes_at?:   otime
+}
+
+FocusRankReq = {
+  session_sid: str
+  ballot:      Ballot
+}
+
+# Final agreed ranking and decision metadata to close a focus session.
+FocusCloseReq = {
+  session_sid: str
+  now:         [ItemRef]
+  next:        [ItemRef]
+  later:       [ItemRef]
+  title:       str @nonblank
+  note:        str
+  by:          [str]
+}
+
+ImportReq = {
+  json: str   # from project_export
+  name: str   # ""=keep the exported name
+}
+
+service ProjectService {
+  version:     "0.2.0"
+  description: "Projects, their people, purpose, focus and decisions; codes, export and import."
+
+  project_whoami()                       -> Whoami   @readonly # returns caller's router-verified key and whether it is the local box
+  project_create(req: ProjectCreateReq)  -> Project  # + lead member, purpose, default board
+  project_remove(project_sid: str)       -> u32      # deletes the project and every row in it; returns rows deleted
+  project_clone(req: ProjectCloneReq)    -> Project  # duplicates a project and its items (or structure only when structure_only=true)
+  project_export(project_sid: str)       -> str      @readonly # serializes the entire project and all its rows as a JSON snapshot
+  project_import(req: ImportReq)         -> Project  # creates a new project from a project_export JSON snapshot
+  project_code_next(req: CodeNextReq)    -> str      # M3, R14, D2, C88, T4; never reused
+
+  purpose_review(req: PurposeReviewReq)  -> Decision # marks purpose as reviewed by the given members and logs a decision
+  focus_open(req: FocusOpenReq)          -> FocusSession # opens a new focus ranking session for the listed participants
+  focus_rank(req: FocusRankReq)          -> FocusSession # records or updates one member's ballot in an open focus session
+  focus_close(req: FocusCloseReq)        -> Decision # sets Project.focus
+}

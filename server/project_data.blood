@@ -1,0 +1,139 @@
+/// A whole project: its row, and every row that belongs to it. The views and the reports read it,
+/// and it is what an export holds.
+namespace planner
+
+@derive(std.Json)
+pub struct ProjectData {
+    pub project: planner.project.Project,
+    pub members: Vec<planner.project.Member>,
+    pub beneficiaries: Vec<planner.project.Beneficiary>,
+    pub measures: Vec<planner.project.Measure>,
+    pub swots: Vec<planner.plan.Swot>,
+    pub milestones: Vec<planner.plan.Milestone>,
+    pub requirements: Vec<planner.plan.Requirement>,
+    pub deliverables: Vec<planner.plan.Deliverable>,
+    pub boards: Vec<planner.board.Board>,
+    pub cards: Vec<planner.board.Card>,
+    pub resources: Vec<planner.resource.Resource>,
+    pub bookings: Vec<planner.resource.Booking>,
+    pub cost_centers: Vec<planner.money.CostCenter>,
+    pub revenue_centers: Vec<planner.money.RevenueCenter>,
+    pub entries: Vec<planner.money.Entry>,
+    pub currency_rates: Vec<planner.money.CurrencyRate>,
+    pub code_links: Vec<planner.code.CodeLink>,
+    pub links: Vec<planner.plan.Link>,
+    pub notes: Vec<planner.plan.Note>,
+    pub decisions: Vec<planner.project.Decision>,
+    pub focus_sessions: Vec<planner.project.FocusSession>,
+}
+
+pub fn get_project(sid: str) -> planner.project.Project needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    if std.text.trim(sid).len() == 0 { fail store.refused("project_sid is required") }
+    if store.find<planner.project.Project>(sid)? is .Some(p) { p } else { fail missing("project `$sid`") }
+}
+
+/// The rows of one type in a project, oldest first.
+pub fn in_project<T: store.Row + store.Obin>(project: str) -> Vec<T> needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    store.having<T>([store.word_cell("project_sid", project)])?
+}
+
+pub fn load(sid: str) -> ProjectData needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    ProjectData {
+        project: get_project(sid)?,
+        members: in_project(sid)?,
+        beneficiaries: in_project(sid)?,
+        measures: in_project(sid)?,
+        swots: in_project(sid)?,
+        milestones: in_project(sid)?,
+        requirements: in_project(sid)?,
+        deliverables: in_project(sid)?,
+        boards: in_project(sid)?,
+        cards: in_project(sid)?,
+        resources: in_project(sid)?,
+        bookings: in_project(sid)?,
+        cost_centers: in_project(sid)?,
+        revenue_centers: in_project(sid)?,
+        entries: in_project(sid)?,
+        currency_rates: in_project(sid)?,
+        code_links: in_project(sid)?,
+        links: in_project(sid)?,
+        notes: in_project(sid)?,
+        decisions: in_project(sid)?,
+        focus_sessions: in_project(sid)?,
+    }
+}
+
+/// How many rows a project has in each table, in the order of an export.
+pub fn ProjectData.counts(d: ProjectData) -> Vec<(str, u64)> {
+    [
+        ("members", d.members.len()), ("beneficiaries", d.beneficiaries.len()), ("measures", d.measures.len()),
+        ("swots", d.swots.len()), ("milestones", d.milestones.len()), ("requirements", d.requirements.len()),
+        ("deliverables", d.deliverables.len()), ("boards", d.boards.len()), ("cards", d.cards.len()),
+        ("resources", d.resources.len()), ("bookings", d.bookings.len()), ("cost_centers", d.cost_centers.len()),
+        ("revenue_centers", d.revenue_centers.len()), ("entries", d.entries.len()), ("currency_rates", d.currency_rates.len()),
+        ("code_links", d.code_links.len()), ("links", d.links.len()), ("notes", d.notes.len()),
+        ("decisions", d.decisions.len()), ("focus_sessions", d.focus_sessions.len()),
+    ]
+}
+
+priv fn sweep<T: store.Row>(rows: Vec<T>) -> u64 needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    for x in rows { let _ = store.delete<T>(store.Row.sid(x))? }
+    rows.len()
+}
+
+/// Removes a project with every row in it: what points at a row goes before that row. Gives how many.
+pub fn remove_project(sid: str) -> u64 needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    let d = load(sid)?
+    let n = sweep(d.focus_sessions)? + sweep(d.decisions)? + sweep(d.notes)? + sweep(d.links)? + sweep(d.code_links)?
+    n += sweep(d.currency_rates)? + sweep(d.entries)? + sweep(d.revenue_centers)? + sweep(d.cost_centers)? + sweep(d.bookings)?
+    n += sweep(d.resources)? + sweep(d.cards)? + sweep(d.boards)? + sweep(d.deliverables)? + sweep(d.requirements)?
+    n += sweep(d.milestones)? + sweep(d.swots)? + sweep(d.measures)? + sweep(d.beneficiaries)? + sweep(d.members)?
+    let _ = store.delete<planner.project.Project>(sid)?
+    n + 1
+}
+
+priv fn owner_of<T: store.Row + store.Obin + Part>(kind: str, sid: str) -> str needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    if store.find<T>(sid)? is .Some(x) { Part.project(x) } else { fail missing("$kind `$sid`") }
+}
+
+/// The project an item belongs to.
+pub fn project_of(item: planner.project.ItemRef) -> str needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    if std.text.trim(item.sid).len() == 0 { fail store.refused("item.sid is required") }
+    let (kind, sid) = (store.word(item.kind), item.sid.clone())
+    match item.kind {
+        .Project => sid,
+        .Measure => owner_of<planner.project.Measure>(kind, sid)?,
+        .Swot => owner_of<planner.plan.Swot>(kind, sid)?,
+        .Milestone => owner_of<planner.plan.Milestone>(kind, sid)?,
+        .Requirement => owner_of<planner.plan.Requirement>(kind, sid)?,
+        .Deliverable => owner_of<planner.plan.Deliverable>(kind, sid)?,
+        .Card => owner_of<planner.board.Card>(kind, sid)?,
+        .Board => owner_of<planner.board.Board>(kind, sid)?,
+        .Member => owner_of<planner.project.Member>(kind, sid)?,
+        .Resource => owner_of<planner.resource.Resource>(kind, sid)?,
+        .CostCenter => owner_of<planner.money.CostCenter>(kind, sid)?,
+        .RevenueCenter => owner_of<planner.money.RevenueCenter>(kind, sid)?,
+        .Entry => owner_of<planner.money.Entry>(kind, sid)?,
+        .Decision => owner_of<planner.project.Decision>(kind, sid)?,
+    }
+}
+
+/// Removes the row of an item, and nothing else.
+pub fn drop_item(kind: planner.project.ItemKind, sid: str) -> bool needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    match kind {
+        .Project => fail store.refused("remove a project with project_remove"),
+        .Measure => store.delete<planner.project.Measure>(sid)?,
+        .Swot => store.delete<planner.plan.Swot>(sid)?,
+        .Milestone => store.delete<planner.plan.Milestone>(sid)?,
+        .Requirement => store.delete<planner.plan.Requirement>(sid)?,
+        .Deliverable => store.delete<planner.plan.Deliverable>(sid)?,
+        .Card => store.delete<planner.board.Card>(sid)?,
+        .Board => store.delete<planner.board.Board>(sid)?,
+        .Member => store.delete<planner.project.Member>(sid)?,
+        .Resource => store.delete<planner.resource.Resource>(sid)?,
+        .CostCenter => store.delete<planner.money.CostCenter>(sid)?,
+        .RevenueCenter => store.delete<planner.money.RevenueCenter>(sid)?,
+        .Entry => store.delete<planner.money.Entry>(sid)?,
+        .Decision => store.delete<planner.project.Decision>(sid)?,
+    }
+}

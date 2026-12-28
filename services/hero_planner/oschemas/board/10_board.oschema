@@ -1,0 +1,34 @@
+# hero_planner.board — kanban boards and cards per project
+
+Column = {
+  name:      str
+  wip_limit: u32  # 0=no limit
+  done:      bool # cards here count as done
+}
+
+# Board [rootobject]
+# A kanban for a team or stream of work.
+Board = {
+  project_sid:    str @index @ref(project:Project)
+  name:           str @nonblank
+  description:    str
+  columns:        [Column]
+  follow_foundry: bool = true   # a card tracking a Foundry issue moves to the first done column when it closes
+  position:       u32
+}
+
+# Card [rootobject]
+# Week-level work; what it moves forward is Link rel=about, the issue it tracks a CodeLink.
+Card = {
+  project_sid: str @index @ref(project:Project)
+  board_sid:   str @index @ref(Board)
+  code:        str
+  column:      str                        # Column.name
+  position:    f64                        # order within the column
+  title:       str @nonblank
+  notes:       str
+  owner_sid:   str @ref(project:Member)
+  due?:        otime
+  checklist:   [project:CheckItem]
+  archived:    bool
+}

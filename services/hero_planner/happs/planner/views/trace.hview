@@ -1,0 +1,199 @@
+# Planner — Trace: purpose to Foundry chain graph using DagGraph.
+view trace "Trace"
+
+import "widgets/planner_shell"
+
+use hero_planner.project
+use hero_planner.plan
+use hero_planner.code
+use hero_planner.track
+
+state proj: string = "" route
+state filter_mode: string = "all"
+state layout_mode: string = "dag"
+state selected_node: string = ""
+
+query projects_q = hero_planner.project.project_list_full()
+query measures_q = hero_planner.project.measure_list_full()
+query swots_q = hero_planner.plan.swot_list_full()
+query miles_q = hero_planner.plan.milestone_list_full()
+query reqs_q = hero_planner.plan.requirement_list_full()
+query dels_q = hero_planner.plan.deliverable_list_full()
+query links_q = hero_planner.plan.link_list_full()
+query code_links_q = hero_planner.code.code_link_list_full()
+
+let pj_rows = projects_q.?value.orValue([])
+let pj_sids = pj_rows.map(p, string(p.?sid.orValue("0000")))
+let pj_names = pj_rows.map(p, string(p.name))
+let active_proj = proj != "" && proj in pj_sids ? proj : pj_sids.first().orValue("")
+
+query items_status_q = hero_planner.track.track_items(project_sid=active_proj)
+    when active_proj != ""
+
+let status_rows = items_status_q.?value.orValue([])
+# Planner's words for an item's state: `at_risk` and `on_track` since 22 Dec,
+# "at risk" and "on track" from an older Planner. Read as text, so both pass.
+let bad_keys = status_rows.filter(c, string(c.label) in ["late", "at_risk", "at risk"]).map(c, string(c.item.kind) + ":" + c.item.sid)
+let gap_keys = status_rows.filter(c, string(c.label) == "gap").map(c, string(c.item.kind) + ":" + c.item.sid)
+let ok_keys = status_rows.filter(c, string(c.label) in ["done", "met", "on_track", "on track"]).map(c, string(c.item.kind) + ":" + c.item.sid)
+
+fn node_tone(id: string, bads: [string], gaps: [string], oks: [string]) -> string = id in bads ? "danger" : (id in gaps ? "warning" : (id in oks ? "success" : "neutral"))
+fn node_state(id: string, bads: [string], gaps: [string], oks: [string]) -> string = id in bads ? "at risk" : (id in gaps ? "gap" : (id in oks ? "ok" : ""))
+
+let p_measures = measures_q.?value.orValue([]).filter(m, m.project_sid == active_proj)
+let p_swots = swots_q.?value.orValue([]).filter(s, s.project_sid == active_proj)
+let p_miles = miles_q.?value.orValue([]).filter(m, m.project_sid == active_proj)
+let p_reqs = reqs_q.?value.orValue([]).filter(r, r.project_sid == active_proj)
+let p_dels = dels_q.?value.orValue([]).filter(d, d.project_sid == active_proj)
+let p_links = links_q.?value.orValue([]).filter(l, l.project_sid == active_proj)
+let p_clinks = code_links_q.?value.orValue([]).filter(c, c.project_sid == active_proj)
+
+let chain_err = [links_q.?error.orValue({message="", code=0}), measures_q.?error.orValue({message="", code=0}), swots_q.?error.orValue({message="", code=0}), miles_q.?error.orValue({message="", code=0}), reqs_q.?error.orValue({message="", code=0}), dels_q.?error.orValue({message="", code=0}), code_links_q.?error.orValue({message="", code=0}), items_status_q.?error.orValue({message="", code=0})].filter(e, e.message != "").first().orValue({message="", code=0})
+let chain_in = [links_q.?value.hasValue(), measures_q.?value.hasValue(), swots_q.?value.hasValue(), miles_q.?value.hasValue(), reqs_q.?value.hasValue(), dels_q.?value.hasValue(), code_links_q.?value.hasValue(), items_status_q.?value.hasValue()].all(v, v)
+
+let measure_nodes = p_measures.map(m, {
+    id = "measure:" + string(m.?sid.orValue("0000")),
+    label = (m.code != "" ? (m.code + " ") : "") + m.name,
+    sub = "Purpose",
+    group = "Purpose",
+    state = node_state("measure:" + string(m.?sid.orValue("0000")), bad_keys, gap_keys, ok_keys),
+    tone = node_tone("measure:" + string(m.?sid.orValue("0000")), bad_keys, gap_keys, ok_keys)
+})
+
+let swot_nodes = p_swots.map(s, {
+    id = "swot:" + string(s.?sid.orValue("0000")),
+    label = (s.code != "" ? (s.code + " ") : "") + s.title,
+    sub = "SWOT · " + string(s.kind),
+    group = "SWOT",
+    state = node_state("swot:" + string(s.?sid.orValue("0000")), bad_keys, gap_keys, ok_keys),
+    tone = node_tone("swot:" + string(s.?sid.orValue("0000")), bad_keys, gap_keys, ok_keys)
+})
+
+let mile_nodes = p_miles.map(m, {
+    id = "milestone:" + string(m.?sid.orValue("0000")),
+    label = (m.code != "" ? (m.code + " ") : "") + m.title,
+    sub = "Milestone · " + string(m.state),
+    group = "Milestones",
+    state = node_state("milestone:" + string(m.?sid.orValue("0000")), bad_keys, gap_keys, ok_keys),
+    tone = node_tone("milestone:" + string(m.?sid.orValue("0000")), bad_keys, gap_keys, ok_keys)
+})
+
+let req_nodes = p_reqs.map(r, {
+    id = "requirement:" + string(r.?sid.orValue("0000")),
+    label = (r.code != "" ? (r.code + " ") : "") + r.title,
+    sub = "Requirement · " + string(r.priority),
+    group = "Requirements",
+    state = node_state("requirement:" + string(r.?sid.orValue("0000")), bad_keys, gap_keys, ok_keys),
+    tone = node_tone("requirement:" + string(r.?sid.orValue("0000")), bad_keys, gap_keys, ok_keys)
+})
+
+let del_nodes = p_dels.map(d, {
+    id = "deliverable:" + string(d.?sid.orValue("0000")),
+    label = (d.code != "" ? (d.code + " ") : "") + d.title,
+    sub = "Deliverable · " + string(d.state),
+    group = "Deliverables",
+    state = node_state("deliverable:" + string(d.?sid.orValue("0000")), bad_keys, gap_keys, ok_keys),
+    tone = node_tone("deliverable:" + string(d.?sid.orValue("0000")), bad_keys, gap_keys, ok_keys)
+})
+
+let repo_nodes = p_clinks.map(c, {
+    id = "repo:" + c.repo,
+    label = c.repo,
+    sub = "Foundry repo",
+    group = "Foundry",
+    state = "",
+    tone = "info"
+})
+
+let all_nodes = measure_nodes + swot_nodes + mile_nodes + req_nodes + del_nodes + repo_nodes
+
+let shown_nodes = filter_mode == "risk" ? all_nodes.filter(n, n.id in bad_keys) : (filter_mode == "gaps" ? all_nodes.filter(n, n.id in gap_keys) : all_nodes)
+let shown_ids = shown_nodes.map(n, n.id)
+
+let plan_edges = p_links.filter(l, string(l.rel) in ["proves", "ships_in", "needs", "met_by", "addressed_by"]).map(l, {
+    from = (string(l.rel) == "proves" || string(l.rel) == "ships_in") ? (string(l.to_kind) + ":" + l.to_sid) : (string(l.from_kind) + ":" + l.from_sid),
+    to = (string(l.rel) == "proves" || string(l.rel) == "ships_in") ? (string(l.from_kind) + ":" + l.from_sid) : (string(l.to_kind) + ":" + l.to_sid),
+    label = string(l.rel)
+})
+
+let code_edges = p_clinks.filter(c, string(c.item_kind) == "deliverable").map(c, {
+    from = "deliverable:" + c.item_sid,
+    to = "repo:" + string(c.repo),
+    label = "code"
+})
+
+let all_edges = (plan_edges + code_edges).filter(e, (e.from in shown_ids) && (e.to in shown_ids))
+
+let sel_matches = all_nodes.filter(n, n.id == selected_node)
+let sel_node = size(sel_matches) > 0 ? sel_matches[0] : {id="", label="", sub="", group="", state="", tone="neutral"}
+let sel_in = all_edges.filter(e, e.to == selected_node)
+let sel_out = all_edges.filter(e, e.from == selected_node)
+
+PlannerShell page="trace" proj=active_proj projects=pj_rows.map(p, {sid=string(p.?sid.orValue("0000")), name=string(p.name)}) loaded=projects_q.?value.hasValue()
+    PageHead title="Trace" sub="Purpose -> SWOT -> Milestones -> Requirements -> Deliverables -> Foundry chain."
+        Row gap=2 align=center
+            if size(pj_rows) > 1
+                Select value=active_proj options=pj_sids labels=pj_names width="200px"
+                    on change
+                        set proj = value
+                        set selected_node = ""
+            if selected_node != ""
+                Button "Clear Selection" size=sm
+                    on click: set selected_node = ""
+
+    LoadError of=projects_q title="Could not load your projects" method="hero_planner.project.project_list_full" retry=true
+        on retry: reload projects_q
+    if projects_q.loading && !projects_q.?value.hasValue()
+        Skeleton rows=6
+    elif active_proj == "" && projects_q.?value.hasValue()
+        EmptyState "No project selected" icon="grid"
+    elif active_proj != ""
+        # One missing part makes the whole chain wrong: it is said, not drawn short.
+        LoadError error=chain_err title="Could not load the whole chain" retry=true
+            on retry
+                reload links_q
+                reload measures_q
+                reload swots_q
+                reload miles_q
+                reload reqs_q
+                reload dels_q
+                reload code_links_q
+                reload items_status_q
+        if chain_err.message == "" && !chain_in
+            Skeleton rows=6
+        elif chain_err.message == ""
+            Dashboard columns=4
+                StatCard label="Chain Nodes" value=string(size(all_nodes)) tone="info"
+                StatCard label="Trace Edges" value=string(size(all_edges))
+                StatCard label="At Risk / Late" value=string(size(bad_keys)) tone=(size(bad_keys) > 0 ? "danger" : "success")
+                StatCard label="Gaps" value=string(size(gap_keys)) tone=(size(gap_keys) > 0 ? "warning" : "success")
+
+            Row gap=3 align=center wrap=true
+                Segmented value<=>filter_mode options=["all", "risk", "gaps"] labels=["Whole chain", "Only at risk", "Only gaps"]
+                Spacer
+                Segmented value<=>layout_mode options=["dag", "force", "radial"] labels=["DAG", "Force", "Radial"]
+
+            Card title="Chain Topology"
+                DagGraph shown_nodes edges=all_edges selected<=>selected_node direction="right" layout=(layout_mode == "force" ? "force" : (layout_mode == "radial" ? "radial" : "dag")) height=520
+                    empty
+                        EmptyState "No chain items match this filter yet."
+
+            if sel_node.id != ""
+                Card title=("Selected · " + sel_node.label)
+                    Column gap=2
+                        Row gap=2 align=center
+                            Badge sel_node.group tone="info"
+                            if sel_node.state != ""
+                                Badge sel_node.state tone=(sel_node.tone == "danger" ? "danger" : (sel_node.tone == "warning" ? "warning" : "success"))
+                            Text sel_node.id mono=true size=14 tone=mut
+                            Spacer
+                            if sel_node.group == "Foundry"
+                                Button "Open Repos" size=sm
+                                    on click: go repos(proj=active_proj)
+                            elif sel_node.group == "SWOT"
+                                Button "Open SWOT" size=sm
+                                    on click: go swot(proj=active_proj)
+                            else
+                                Button "Open Plan" size=sm
+                                    on click: go main(pj=active_proj)
+                        KeyValue items=[["Upstream links", string(size(sel_in))], ["Downstream links", string(size(sel_out))]]

@@ -1,0 +1,36 @@
+# hero_planner.share — enums and the service message envelope
+
+ShareOp = "create" | "set" | "delete"
+
+# the tables a change or update names: the keys of project_export
+ShareTable = "project" | "members" | "beneficiaries" | "measures" | "swots" | "milestones" | "requirements" | "deliverables" | "boards" | "cards" | "resources" | "bookings" | "cost_centers" | "revenue_centers" | "entries" | "currency_rates" | "code_links" | "links" | "notes" | "decisions" | "focus_sessions"
+
+# joining=asked, no snapshot yet; active=in step; behind=a number is missing; ended=no longer shared
+CopyState = "joining" | "active" | "behind" | "ended"
+
+# why a copy ended; none=it did not
+CopyEnd = "none" | "removed" | "left" | "deleted" | "too_big"
+
+# sending=sent, no update yet; not_delivered=Communicator gave up (refused or expired)
+PendingState = "sending" | "not_delivered"
+
+# The service message as Communicator hands it in (identical to Communicator's type).
+ServiceMessageIn = {
+  sid:          str   # Communicator's ServiceInbox sid on this Hero
+  from_address: str   # <user>@<64-hex router key>, verified by mycelium
+  from_name:    str   # as this Hero's contacts name the sender; ""=unknown
+  to_user:      str   # the person on this Hero it is for (user_key)
+  kind:         str   # e.g. "planner.change"
+  version:      u32
+  body:         str   # JSON text
+  key:          str   # the sender's idempotency key
+  sent_at:      otime
+}
+
+# done=taken (applied, held, or a duplicate); later=try again; refused=never take it
+ServiceAckOutcome = "done" | "later" | "refused"
+
+ServiceMessageAck = {
+  outcome: ServiceAckOutcome
+  note:    str   # why, for the log; ""=done
+}

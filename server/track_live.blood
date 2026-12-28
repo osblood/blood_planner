@@ -1,0 +1,15 @@
+/// What the domain `track` does. This file is yours: `oschema` made it once, and never writes it again.
+namespace planner.track
+
+pub layer TrackApi.Live: TrackApi needs { sql.Db, store.Place, std.sys.Clock } {
+    fn track_overview(project_sid: str) -> Overview fails { rpcbin.Fault } { planner.calc(planner.load(project_sid)?, planner.now()).overview() }
+    fn track_signals(project_sid: str) -> std.Vec<Signal> fails { rpcbin.Fault } {
+        let c = planner.calc(planner.load(project_sid)?, planner.now())
+        c.signals(c.money(), c.load(30))
+    }
+    fn track_items(project_sid: str) -> std.Vec<ItemStatus> fails { rpcbin.Fault } { planner.calc(planner.load(project_sid)?, planner.now()).statuses() }
+    fn track_load(req: LoadReq) -> std.Vec<Load> fails { rpcbin.Fault } { planner.calc(planner.load(req.project_sid)?, planner.now()).load(req.days) }
+    fn track_chain(item: planner.project.ItemRef) -> Chain fails { rpcbin.Fault } { planner.chain(planner.load(planner.project_of(item)?)?, item) }
+    fn money_summary(project_sid: str) -> MoneySummary fails { rpcbin.Fault } { planner.calc(planner.load(project_sid)?, planner.now()).money() }
+    fn money_over_time(project_sid: str) -> std.Vec<MonthPoint> fails { rpcbin.Fault } { planner.calc(planner.load(project_sid)?, planner.now()).over_time() }
+}

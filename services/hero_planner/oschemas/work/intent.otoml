@@ -1,0 +1,38 @@
+O:
+format  = "hero.intent/1"
+level   = "domain"
+module  = "hero_planner"
+domain  = "work"
+summary = "The caller's own work across every project: what is assigned to them."
+source_hash = "sha256:d507a0976a832bf6554929af9640741c87e7cf1827d726793dda76caaea358dd"
+
+purposes = [
+  "display all my work items",
+  "list my open work",
+  "which work is assigned to me",
+  "how heavy is my work load right now",
+  "what do I need to work on",
+  "tell me the count of my open work",
+  "list the work items that are mine",
+  "the amount of my open work is too high",
+  "my work is piling up",
+  "deadlines are crushing me in my work",
+  "give me a view of my work",
+  "can you give me a quick summary of my work",
+  "what should i work on next",
+  "search for all my work items",
+  "show only my open work items",
+  "check the status of my work load",
+  "see my work in project Omega",
+  "project Beta work items list",
+  "fetch my work for the cron job",
+  "pull my open work for the monthly report",
+]
+
+[[method]]
+name    = "work_mine"
+summary = "The caller's open milestones, requirements, deliverables and cards in every project but templates,"
+purposes = [
+  "get my current work obligations",
+  "get a clear view of my responsibilities",
+]

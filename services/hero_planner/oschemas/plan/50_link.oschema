@@ -1,0 +1,22 @@
+# hero_planner.plan — Link and Note
+
+# Link [rootobject]
+# A typed relation between two items of one project, shown from both ends.
+Link = {
+  project_sid: str @index @ref(project:Project)
+  from_kind:   project:ItemKind
+  from_sid:    str @index
+  rel:         Rel
+  to_kind:     project:ItemKind
+  to_sid:      str @index
+}
+
+# Note [rootobject]
+# A short note on an item; discussion itself goes to Communicator.
+Note = {
+  project_sid: str @index @ref(project:Project)
+  item_kind:   project:ItemKind
+  item_sid:    str @index
+  author_sid:  str @ref(project:Member)  # member
+  body:        str @nonblank
+}

@@ -1,0 +1,8 @@
+/// What the domain `report` does. This file is yours: `oschema` made it once, and never writes it again.
+namespace planner.report
+
+pub layer ReportApi.Live: ReportApi needs { sql.Db, store.Place, std.sys.Clock } {
+    fn report_markdown(req: ReportBuildReq) -> str fails { rpcbin.Fault } { planner.markdown(planner.calc(planner.load(req.project_sid)?, planner.now()), req.kind) }
+    fn report_build(req: ReportBuildReq) -> ReportOutput fails { rpcbin.Fault } { rpcbin.not_made("report_build")? }
+    fn report_download(path: str) -> ArtifactDownload fails { rpcbin.Fault } { rpcbin.not_made("report_download")? }
+}

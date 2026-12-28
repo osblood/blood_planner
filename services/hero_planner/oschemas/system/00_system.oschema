@@ -1,0 +1,31 @@
+# hero_planner.system — health, counts, demo data & admin
+
+service SystemService {
+  version:     "0.2.0"
+  description: "Hero Planner administration: health, counts, the Maker Shop demo project, full reset, and MCP connection info."
+
+  system_health()                 -> str          @readonly # returns "ok" when the planner service is healthy
+  system_counts(project_sid: str) -> [KindCount]  @readonly # counts stored rows per item kind for a project (""=all projects)
+
+  system_reset()                  -> u32     # DESTRUCTIVE: deletes every project; returns rows deleted
+  system_demo_project()           -> str     # admin; creates the Maker Shop example; returns its sid
+  system_mcp_info()               -> McpInfo @readonly # returns router MCP endpoint path and available domain suffixes
+  system_whoami()                 -> Whoami  @readonly # who the caller is, and whether it may use system_*
+}
+
+Whoami = {
+  key:      str   # router-verified caller; "" = anonymous
+  username: str   # proxy sign-in; "" = none
+  is_admin: bool  # the box or a name on its admin list: may use system_*
+}
+
+KindCount = {
+  kind:  str
+  count: u32
+}
+
+McpInfo = {
+  service:  str   # proxy name, e.g. "hero_planner"
+  mcp_path: str   # relative to router origin, e.g. "/local/hero_planner/mcp" (tools: "<domain>__<tool>")
+  domains:  [str] # per-domain suffix under mcp_path
+}

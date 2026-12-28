@@ -1,0 +1,170 @@
+# hero_planner.track — computed views: signals, forecasts, load, money; nothing stored
+
+SignalKind = "late" | "at_risk" | "over_budget" | "bottleneck" | "gap"
+
+# what the Attention row offers
+SignalAction = "ask" | "open" | "link" | "respond" | "rebalance" | "board"
+
+# Computed attention alert (late, at risk, over budget, bottleneck or gap) for one item.
+Signal = {
+  kind:      SignalKind
+  item:      project:ItemRef
+  code:      str
+  title:     str
+  reason:    str          # in words, with the numbers
+  owner_sid: str          # ""=nobody to ask
+  action:    SignalAction
+  order:     u32          # sort key: lower first
+}
+
+# The computed state of an item: open or planned until it is done, met,
+# closed or handled (or cancelled / dropped); on track, at risk or late
+# against its due date; gap when nothing answers it
+ItemState = "open" | "planned" | "on_track" | "at_risk" | "late" | "gap" | "done" | "met" | "cancelled" | "dropped" | "closed" | "handled"
+
+# Item state as every list shows it
+ItemStatus = {
+  item:         project:ItemRef
+  label:        ItemState
+  progress_pct: u32        # 0..100; issues closed, criteria met or checklist done
+  progress_of:  str        # "34 / 52 issues", "2 / 4 criteria"; ""=nothing to count
+  due?:         otime
+  forecast?:    otime
+  slip_days:    i32        # forecast - due; >0 = late
+}
+
+LoadReq = {
+  project_sid: str
+  days:        u32 # window from today; 0=30
+}
+
+# Capacity versus booked units for a member or resource over a window.
+Load = {
+  target:     str      # member | resource
+  sid:        str
+  name:       str
+  capacity:   f64      # in the window; 0=no limit
+  booked:     f64
+  unit:       str
+  pct:        u32
+  over:       bool
+  open_items: u32      # owned, open, due in the window (members)
+}
+
+# Budget utilization breakdown (committed, spent, planned, remaining) for one cost center.
+CenterUse = {
+  sid:       str
+  name:      str
+  owner_sid: str
+  budget:    f64
+  committed: f64
+  spent:     f64
+  planned:   f64
+  left:      f64
+  pct:       u32
+  over:      bool
+}
+
+# Budget versus actual spend rolled up for one milestone.
+MilestoneUse = {
+  sid:    str
+  code:   str
+  title:  str
+  budget: f64     # 0=none set
+  spent:  f64
+  pct:    u32
+}
+
+SourceTotal = {
+  source: str     # people | places and equipment | services | other
+  amount: f64
+}
+
+# Project-wide financial rollup across cost centers, milestones, bookings and revenue.
+MoneySummary = {
+  currency:         str
+  budget:           f64
+  committed:        f64
+  spent:            f64
+  planned:          f64          # planned entries still to come
+  forecast_end:     f64          # spent + committed + planned
+  overshoot:        f64          # forecast_end - budget; <=0 = inside
+  centers:          [CenterUse]
+  milestones:       [MilestoneUse]
+  unlinked:         f64          # spent not linked to any milestone
+  revenue_expected: f64
+  revenue_done:     f64
+  planned_by_source: [SourceTotal]
+  unconverted:      [str]        # currencies with no rate, left out
+}
+
+# Cumulative monthly cost (planned, actual, forecast) and revenue snapshot.
+MonthPoint = {
+  month:    str  # YYYY-MM
+  planned:  f64  # cumulative planned cost
+  actual:   f64  # cumulative done + committed cost
+  forecast: f64  # cumulative actual + planned still to come
+  revenue:  f64  # cumulative revenue done
+}
+
+ChainCount = {
+  kind:  project:ItemKind
+  count: u32
+  note:  str  # "9 met", "2 at risk", "next 1 Feb"
+}
+
+# Upcoming milestone progress, requirement/deliverable counts and schedule slip forecast.
+NextMilestone = {
+  sid:          str
+  code:         str
+  title:        str
+  target?:      otime
+  days_to_go:   i32
+  req_met:      u32
+  req_total:    u32
+  del_ok:       u32
+  del_total:    u32
+  issues_closed: u32
+  issues_total:  u32
+  forecast?:    otime
+  slip_days:    i32
+}
+
+# Project dashboard summary: chain counts, next milestone, top 5 signals and money rollup.
+Overview = {
+  chain:      [ChainCount]
+  next?:      NextMilestone
+  signals:    [Signal]       # top five
+  signal_count: u32
+  money:      MoneySummary
+}
+
+# An item reached from another through its links
+ChainItem = {
+  item:  project:ItemRef
+  label: str   # "M1 Private beta"; the name for items without a code
+  rel:   str   # the link as read from the item it was reached from: needs, needed_by, met_by, meets, ships_in, delivered_by, proves, proved_by, drives, driven_by, addressed_by, addresses, about, cards, uses, booked_on, related
+  depth: u32   # 1=linked to the item itself
+}
+
+# The chain around one item: upstream (why it exists) and downstream (what delivers it)
+Chain = {
+  item:    project:ItemRef
+  label:   str
+  above:   [ChainItem]  # purpose, measures, SWOT, milestones, requirements it serves; nearest first
+  below:   [ChainItem]  # requirements, deliverables, cards, people and resources that serve it; nearest first
+  related: [ChainItem]  # rel=related, either end; not followed further
+}
+
+service TrackService {
+  version:     "0.2.0"
+  description: "Computed views of a project: signals (late, at risk, over budget, bottleneck, gap), item status and forecasts, load, and money over time."
+
+  track_overview(project_sid: str)  -> Overview       @readonly # computes dashboard overview with chain counts, next milestone, top 5 signals and money
+  track_signals(project_sid: str)   -> [Signal]       @readonly # computes all active attention signals sorted by urgency
+  track_items(project_sid: str)     -> [ItemStatus]   @readonly # computes live status labels, progress and schedule slip for all tracked items
+  track_load(req: LoadReq)          -> [Load]         @readonly # computes capacity utilization per member and resource over the requested day window
+  track_chain(item: project:ItemRef) -> Chain         @readonly # the items above and below an item, followed through its links
+  money_summary(project_sid: str)   -> MoneySummary   @readonly # computes budget, spend, forecast, center/milestone rollups and unconverted currencies
+  money_over_time(project_sid: str) -> [MonthPoint]   @readonly # computes monthly cumulative planned, actual, forecast cost and revenue series
+}

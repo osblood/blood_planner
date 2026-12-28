@@ -1,0 +1,33 @@
+# hero_planner.plan — the method chain: SWOT, milestones, requirements, deliverables, links
+
+SwotKind = "strength" | "weakness" | "opportunity" | "threat"
+
+# none=not decided; build_on/exploit for strengths and opportunities
+SwotResponse = "none" | "mitigate" | "accept" | "avoid" | "transfer" | "build_on" | "exploit"
+
+# open=needs response, handled=response active, closed=resolved or obsolete
+SwotState = "open" | "handled" | "closed"
+
+# release=software ship, launch=public go-live, gate=go/no-go review, event=fixed date, deadline=external cutoff
+MilestoneKind = "release" | "launch" | "gate" | "event" | "deadline"
+
+# late / at risk are signals, never states
+WorkState = "planned" | "in_progress" | "done" | "cancelled"
+
+# MoSCoW scale: must=required, should=important, could=nice to have, wont=deferred
+Priority = "must" | "should" | "could" | "wont"
+
+# open=unmet, met=all criteria accepted, dropped=removed from scope
+RequirementState = "open" | "met" | "dropped"
+
+# read from the other end: proved_by, driven_by, addresses, needed_by, meets, delivered_by, cards, booked_on
+# uses: any item -> a member or resource it depends on (a booking says how much)
+Rel = "proves" | "drives" | "addressed_by" | "needs" | "met_by" | "ships_in" | "about" | "uses" | "related"
+
+# Single acceptance check on a requirement.
+Criterion = {
+  text:         str
+  accepted:     bool
+  accepted_by:  str    # member sid; ""=not yet
+  accepted_at?: otime
+}

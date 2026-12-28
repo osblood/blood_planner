@@ -1,0 +1,49 @@
+/// An answer as one line of text that is the same from every server: names sorted, nothing for what
+/// is not there, and no moment of the clock. `rust/src/text.rs` does the same.
+namespace compat
+
+priv const DAY: i64 = 86400
+
+pub fn now() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1000000000 }
+
+/// Midnight of the day that is `n` days from now.
+pub fn day(n: i64) -> rpcbin.Time needs { std.sys.Clock } { rpcbin.Time { secs: (now() / DAY + n) * DAY } }
+
+/// A moment: just now, a midnight as it is, and of any other only the day.
+priv fn moment(n: i64) -> str needs { std.sys.Clock } {
+    let ago = now() - n
+    if ago < 600 && ago > -600 { "now" } else if n % DAY == 0 { "$n" } else { "day ${n / DAY}" }
+}
+
+priv fn number(x: f64) -> str needs { std.sys.Clock } {
+    let whole = x.to_i64()
+    if whole.to_f64() == x { return if x >= 1000000000.0 && x < 10000000000.0 { moment(whole) } else { "$whole" } }
+    let size = (if x < 0.0 { -x } else { x }) * 100.0
+    let cents = size.to_i64()
+    if size - cents.to_f64() >= 0.5 { cents += 1 }
+    let rest = cents % 100
+    "${if x < 0.0 { "-" } else { "" }}${cents / 100}.${if rest < 10 { "0" } else { "" }}$rest"
+}
+
+pub fn line(n: std.json.DocNode) -> str needs { std.sys.Clock } {
+    if n.is_number() { return number(n.as_f64() ?? 0.0) }
+    if n.as_str() is .Some(s) {
+        let t = std.text.parse_i64(s) ?? -1
+        if s.len() == 10 && t >= 0 { return "\"${moment(t)}\"" }
+        return std.json.encode(s)
+    }
+    if n.is_array() {
+        let parts: Vec<str> = []
+        let at = n.elems()
+        while at.next(n) is .Some(x) { parts.push(line(x)) }
+        return "[${std.text.join(parts, ",")}]"
+    }
+    if n.is_object() {
+        let all: Vec<(str, str)> = []
+        let at = n.fields()
+        while at.next(n) is .Some(f) { if !f.value.is_null() { all.push((f.key_str(), line(f.value))) } }
+        all.sort_by() { a, b => a.0.cmp(b.0) }
+        return "{${std.text.join(["$k:$v" for (k, v) in all], ",")}}"
+    }
+    n.encode()
+}

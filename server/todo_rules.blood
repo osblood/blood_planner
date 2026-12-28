@@ -1,0 +1,9 @@
+/// The rules of `todo` that its schema cannot say. This file is yours: `oschema` made it once.
+///
+/// `fn before(was: Option<Self>, mut x: Self) fails { rpcbin.Fault }` looks at a row before it is
+/// written: it refuses the row, or puts it right. `fn same(x: Self) -> Vec<store.Cell>` says which
+/// values make two rows the same one. Without them a type has only the rules of the schema.
+namespace planner.todo
+
+impl store.Rules for Todo {}
+impl store.Rules for TodoList {}

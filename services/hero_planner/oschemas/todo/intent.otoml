@@ -1,0 +1,282 @@
+O:
+format  = "hero.intent/1"
+level   = "domain"
+module  = "hero_planner"
+domain  = "todo"
+summary = "Todo — personal tasks in lists, with completion, deadlines and priorities."
+source_hash = "sha256:8b54b3cc105eaf15a44a4d44e7e9cf63cd48373b65ed8637e7b79be5531bd39d"
+
+purposes = [
+  "Apply the todo corpus to synchronize the database",
+  "Export all todo records to OTOML files",
+  "Preview the changes from the todo corpus without writing",
+  "Seed the todo domain from a saved directory",
+  "Make sure the todo corpus apply does not delete any of my todos",
+  "I need to backup my todos before the update",
+  "Can I replace all my todos with the ones from a saved file",
+  "The apply says nothing changed but I added a task",
+  "My export produced fewer files than expected",
+  "I am not sure if the apply will delete anything",
+  "Plan the export of selected todo lists",
+  "Load a prioritized task list into my todo domain",
+  "Where does the todo corpus store its files",
+  "Export each project's todos to its own file",
+  "Dry-run the todo corpus sync to see which tasks change",
+  "Populate todo data from a seed directory",
+  "Backup only the shopping list tasks",
+  "Simulate the todo apply from the /tmp backup",
+  "Verify what the todo apply would change without actually running it",
+  "Import todo data from directory after migration",
+]
+
+[[method]]
+name    = "todo_get"
+summary = "Load a single `Todo` by SmartID"
+purposes = [
+  "Retrieve the todo with sid abc123",
+  "I need to view the todo with sid 123",
+  "The todo details for sid 123 are not loading",
+  "Fetch the entire todo entry using its unique id",
+  "Find the todo by its smart id",
+]
+
+[[method]]
+name    = "todo_set"
+summary = "Create or update a `Todo` (upsert)"
+purposes = [
+  "Raise the priority of my 'Buy groceries' task to urgent",
+  "Can I update the deadline of an existing task?",
+  "I want to add a due date to a task",
+]
+
+[[method]]
+name    = "todo_delete"
+summary = "Delete a `Todo` by SmartID"
+purposes = [
+  "Delete the todo I no longer need",
+  "How to delete a todo that is marked as done",
+  "Remove the redundant todo from my planner",
+  "Remove the specific todo Buy milk permanently",
+]
+
+[[method]]
+name    = "todo_list"
+summary = "Return an **array of strings, each a `Todo` SmartID (sid)**"
+purposes = [
+  "Fetch the sids of all todos",
+  "Obtain the list of all todo sids",
+  "I want to get all todo sids in one go",
+  "Get an array of every todo sid",
+  "Return all todo sids for the automation script",
+]
+
+[[method]]
+name    = "todo_list_full"
+summary = "Return every `Todo` **fully hydrated** (the whole object each)"
+purposes = [
+  "Fetch all todos with full details",
+  "Get a full dump of all todos",
+  "I need the complete data of every todo",
+  "Download all todos in one request",
+  "Pull the full data for every todo",
+]
+
+[[method]]
+name    = "todo_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Does the todo with sid 123 still exist",
+  "Confirm that the todo sid is still present",
+  "The todo sid I'm using seems to be wrong",
+  "Validate that the todo is still in the database before modifying",
+  "Tell me if this todo sid is real",
+]
+
+[[method]]
+name    = "todo_find"
+summary = "Filter `Todo` rows by field value"
+purposes = [
+  "Find todos with priority urgent",
+  "List todos that are past their due date",
+  "Why can't I search for todos with a specific tag",
+  "Search for tasks due before Friday",
+  "Retrieve sids of todos that have the work tag",
+]
+
+[[method]]
+name    = "todo_page"
+summary = "One WINDOW of `Todo` SmartIDs"
+purposes = [
+  "What are the first 500 task IDs in my list?",
+  "How many todos are on page 2?",
+  "I need to paginate through more than 1000 todos",
+  "Iterate over all todos 500 per page",
+  "Continue fetching task IDs from the last one I received",
+]
+
+[[method]]
+name    = "todo_page_full"
+summary = "One WINDOW of `Todo` rows, hydrated"
+purposes = [
+  "Fetch a page of full todo objects",
+  "Retrieve the second window of full todo records",
+  "Get full todos in pages of 200",
+  "Get the next chunk of todos with all fields from offset 200",
+  "Load window 3 of todo objects with all data",
+]
+
+[[method]]
+name    = "todo_list_get"
+summary = "Load a single `TodoList` by SmartID"
+purposes = [
+  "Show me the details of a list",
+  "Give me the metadata of the list called Work",
+  "I cannot see the description of my list",
+  "What color is my 'Fitness' list?",
+  "Get the list 'shopping' with its metadata",
+]
+
+[[method]]
+name    = "todo_list_set"
+summary = "Create or update a `TodoList` (upsert)"
+purposes = [
+  "Create a new list called 'Errands'",
+  "Rename the todo list 'Errands' to 'Shopping'",
+  "Paint the 'Hobbies' list in green",
+  "Assign a color to my 'Garden' list",
+]
+
+[[method]]
+name    = "todo_list_delete"
+summary = "Delete a `TodoList` by SmartID"
+purposes = [
+  "Erase the list with smart ID 456",
+  "Delete the list called 'Temp' from my account",
+  "Get rid of the list named Hobbies",
+]
+
+[[method]]
+name    = "todo_list_list"
+summary = "Return an **array of strings, each a `TodoList` SmartID (sid)**"
+purposes = [
+  "Get the list of all list sids",
+  "Obtain the array of all list sids",
+  "Collect all list sids into an array",
+  "Show me the sids of every list",
+  "Return all list sids for the reporting script",
+]
+
+[[method]]
+name    = "todo_list_list_full"
+summary = "Return every `TodoList` **fully hydrated** (the whole object each)"
+purposes = [
+  "Fetch all lists with full details",
+  "Can I get the complete list of all lists?",
+  "I need the complete data of every list",
+  "Retrieve every todo list with all its attributes",
+  "Pull the complete records for all lists",
+]
+
+[[method]]
+name    = "todo_list_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Does a list with this sid exist",
+  "Verify that the list sid is valid",
+  "The list id I have might be invalid",
+  "Tell me if the list sid 'abc123' is valid",
+]
+
+[[method]]
+name    = "todo_list_find"
+summary = "Filter `TodoList` rows by field value"
+purposes = [
+  "Find lists by name prefix 'work'",
+  "Which lists have names starting with 'home'?",
+  "Locate lists that have 'project' in the name",
+  "Search for lists named 'chores'",
+  "Retrieve the list that is named 'Important'",
+]
+
+[[method]]
+name    = "todo_list_page"
+summary = "One WINDOW of `TodoList` SmartIDs"
+purposes = [
+  "Load the first 30 list identifiers from my todo lists",
+  "How many list records are there on the second page?",
+]
+
+[[method]]
+name    = "todo_list_page_full"
+summary = "One WINDOW of `TodoList` rows, hydrated"
+purposes = [
+  "Fetch a page of full list objects",
+  "Can I get the next page of full lists?",
+  "Provide me with a chunk of 200 fully loaded lists",
+  "Fetch the next chunk of list objects with all their details",
+]
+
+[[method]]
+name    = "todo_complete"
+summary = "Sets done=true + first done_at"
+purposes = [
+  "Mark the task as done",
+  "Can I set a task as completed?",
+  "My task still shows as pending after marking done",
+  "I want to mark the task as finished with timestamp",
+  "Record that the task 'write report' is done and note the time",
+]
+
+[[method]]
+name    = "todo_reopen"
+summary = "Sets done=false + clears done_at"
+purposes = [
+  "Reactivate the task that was marked done",
+  "Bring back the task I accidentally marked as done",
+  "I accidentally completed the wrong task",
+  "Set the task back to active state",
+  "Undo the completion of a task and set it back to pending",
+]
+
+[[method]]
+name    = "export"
+summary = "Write every record of this domain's rootobjects to `<dir>/<Type>/<sid>.otoml` (OTOML, sid = file"
+purposes = [
+  "Backup all todo data to files",
+  "Can I dump the entire todo domain?",
+  "Create a file copy of all my todo items",
+  "Dump all my todos and lists into files on disk",
+  "Save the whole todo collection to a directory",
+]
+
+[[method]]
+name    = "seed"
+summary = "Load a corpus directory (`<dir>/<Type>/<sid>.otoml`) into this domain through the same write path as"
+purposes = [
+  "Fill the todo store from a folder of saved tasks",
+  "Restore my task list from exported files",
+  "Reload my task data from a backup folder after a reset",
+  "Load the todo directory into the database",
+  "Populate the todo system from a source directory after moving to new hardware",
+]
+
+[[method]]
+name    = "apply"
+summary = "Converge this domain on the corpus at `<dir>/<Type>/<sid>.otoml`"
+purposes = [
+  "Mirror my task list with the contents of a folder",
+  "Update my task database to match a set of exported files",
+  "Reconcile my planner lists and tasks with the contents of a folder",
+  "Align my task list with a backup folder, only touching differences",
+]
+
+[[method]]
+name    = "plan"
+summary = "What `apply` WOULD do with the corpus at `<dir>`, without writing anything"
+purposes = [
+  "Preview the differences between my todo database and a folder",
+  "Tell me which tasks would be added or removed if I restore from files",
+  "Before I update, check if any tasks would be deleted from the source",
+  "Compare my current todo list with a file backup and show differences",
+  "Show me what would change if I sync my todo data from a backup folder",
+]

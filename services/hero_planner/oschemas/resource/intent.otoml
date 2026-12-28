@@ -1,0 +1,260 @@
+O:
+format  = "hero.intent/1"
+level   = "domain"
+module  = "hero_planner"
+domain  = "resource"
+summary = "Places, equipment and services of a project, and the bookings of people and resources on items."
+source_hash = "sha256:368082a3de468d883b3cba331907846ac242b6f00ed6d43407349baec78fdd8a"
+
+purposes = [
+  "Add a new resource for the conference room",
+  "Create a booking for developer Jane on the design milestone",
+  "Remove the old server from the resource list",
+  "Apply the resource backup to the database",
+  "Check the capacity of the office resource for desks",
+  "List the booking targets for the audit event next week",
+  "What changes will the resource snapshot apply",
+  "The resource calendar shows double bookings",
+  "Search for the equipment resource we rented last month",
+  "Resolve the booking conflict for the lab resource",
+  "I need to see all resources assigned to the Alpha project",
+  "Verify that the staging server resource has no overlapping bookings",
+  "Save a copy of all resources to an external drive",
+  "Export booking records for the project to a file",
+  "Back up the booking data from the current workspace",
+  "Write booking information to a backup folder",
+  "Create a backup of all bookings in the system",
+  "Store booking data in a snapshot for safekeeping",
+  "Archive the resource catalog to a local directory",
+  "Seed the resource database from the staging corpus",
+]
+
+[[method]]
+name    = "booking_get"
+summary = "Load a single `Booking` by SmartID"
+purposes = [
+  "Open booking B-002 for me",
+  "What is the planned cost of booking B-002",
+  "The booking B-002 I tried to edit isn't loading",
+  "Show me the full details of booking B-002",
+  "Fetch booking B-002 from the server",
+]
+
+[[method]]
+name    = "booking_set"
+summary = "Create or update a `Booking` (upsert)"
+purposes = [
+  "Record a new booking for the design review session",
+  "Can I update the amount of booking B-003",
+  "Log a booking for the standing desk on the wellness item",
+  "Add a booking entry for Jane on the audit activity",
+  "Update booking B-004 to change the note to Confirmed",
+]
+
+[[method]]
+name    = "booking_delete"
+summary = "Delete a `Booking` by SmartID"
+purposes = [
+  "Remove booking B-005 from the system",
+  "Can I cancel booking B-005",
+  "A duplicate booking exists",
+  "The duplicate booking needs to be removed",
+  "Delete booking B-006 now",
+]
+
+[[method]]
+name    = "booking_list"
+summary = "Return an **array of strings, each a `Booking` SmartID (sid)**"
+purposes = [
+  "Give me the list of booking identifiers for this project",
+  "Which bookings exist in the project",
+  "Hand me the complete index of booking IDs for this workspace",
+  "An index of all booking identifiers would help",
+  "I need all booking IDs for project P-001",
+]
+
+[[method]]
+name    = "booking_list_full"
+summary = "Return every `Booking` **fully hydrated** (the whole object each)"
+purposes = [
+  "Show me every booking with all details",
+  "Can I get all booking records at once",
+  "The complete booking records don't include the cost field",
+  "I want a complete dump of all bookings",
+  "Export all booking objects to inspect",
+]
+
+[[method]]
+name    = "booking_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Check if booking B-007 exists",
+  "Does booking B-007 still exist",
+  "Access to booking B-007 failed",
+  "Confirm that booking B-007 still exists in the database",
+  "Test existence of booking B-007",
+]
+
+[[method]]
+name    = "booking_find"
+summary = "Filter `Booking` rows by field value"
+purposes = [
+  "Search for bookings that use the Server01 resource",
+  "Get the booking identifiers for team member John",
+  "Why is the booking search by project name not working",
+  "Our system needs a list of booking IDs that match the filter",
+  "Find all bookings linked to item R12",
+]
+
+[[method]]
+name    = "booking_page"
+summary = "One WINDOW of `Booking` SmartIDs"
+purposes = [
+  "How many bookings are there in total",
+  "The total booking count is large",
+  "What is the total number of bookings and the IDs for offset 0",
+  "Fetch the booking identifiers from offset 100 onwards",
+]
+
+[[method]]
+name    = "booking_page_full"
+summary = "One WINDOW of `Booking` rows, hydrated"
+purposes = [
+  "Show me the next 20 booking records",
+  "Get a page of booking records with all fields included",
+  "Load a page of full booking records starting at record 200",
+  "I want a batch of booking records",
+  "Need the second batch of complete booking data",
+]
+
+[[method]]
+name    = "resource_get"
+summary = "Load a single `Resource` by SmartID"
+purposes = [
+  "Open resource R-001",
+  "Tell me the capacity of resource R-001",
+  "The details for resource R-001 won't load",
+]
+
+[[method]]
+name    = "resource_set"
+summary = "Create or update a `Resource` (upsert)"
+purposes = [
+  "Create a resource entry for the new lab equipment",
+  "Change the capacity of resource R-003 to 40 people",
+  "Add a resource called Training Room B with a capacity of 30",
+  "Need to create a resource record for the event venue",
+]
+
+[[method]]
+name    = "resource_delete"
+summary = "Delete a `Resource` by SmartID"
+purposes = [
+  "Delete resource R-004",
+  "What is the way to remove a resource that is no longer used",
+  "I have an obsolete resource I need to clean up",
+  "Purge the resource entry for the broken projector",
+  "Remove resource R-005 from the system",
+]
+
+[[method]]
+name    = "resource_list"
+summary = "Return an **array of strings, each a `Resource` SmartID (sid)**"
+purposes = [
+  "List all resource IDs",
+  "Which resources are available in the project",
+  "I don't see any resources listed",
+  "An index of all resource identifiers is needed",
+  "Want all resource IDs for project P-001",
+]
+
+[[method]]
+name    = "resource_list_full"
+summary = "Return every `Resource` **fully hydrated** (the whole object each)"
+purposes = [
+  "Is there a complete list of resources",
+  "Provide the complete resource data including all attributes",
+]
+
+[[method]]
+name    = "resource_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Check if resource R-006 exists",
+  "Does resource R-006 still exist",
+  "Access to resource R-006 failed",
+  "Has resource R-006 been removed from the system",
+  "Test existence of resource R-006",
+]
+
+[[method]]
+name    = "resource_find"
+summary = "Filter `Resource` rows by field value"
+purposes = [
+  "Retrieve the resource identifiers with capacity greater than 10",
+  "My resource search for capacity less than 5 gives no results",
+]
+
+[[method]]
+name    = "resource_page"
+summary = "One WINDOW of `Resource` SmartIDs"
+purposes = [
+  "Provide the first 100 resource IDs",
+  "Show me the resource IDs for page 3",
+  "Want the resource IDs in pages of 100",
+  "Display the resource IDs from the 51st onward",
+]
+
+[[method]]
+name    = "resource_page_full"
+summary = "One WINDOW of `Resource` rows, hydrated"
+purposes = [
+  "Give me the full resource data for the second page",
+  "Can I browse resources page by page with full details",
+  "Show me the full details of resources on page 4 that have capacity greater than 0",
+  "Walk through all resource objects page by page",
+  "Need the third page of complete resource data",
+]
+
+[[method]]
+name    = "export"
+summary = "Write every record of this domain's rootobjects to `<dir>/<Type>/<sid>.otoml` (OTOML, sid = file"
+purposes = [
+  "Dump the resource catalog to disk files",
+  "What command backs up the resource data",
+  "Create a file copy of the resource catalog",
+  "A file backup of resources is needed",
+  "Write all resources to /backup/resource",
+]
+
+[[method]]
+name    = "seed"
+summary = "Load a corpus directory (`<dir>/<Type>/<sid>.otoml`) into this domain through the same write path as"
+purposes = [
+  "Load resource data from a backup directory into the database",
+  "Import resource records from a file folder to the live system",
+  "Populate the resource store from the backup folder",
+  "Use the backup files to fill the resource table",
+  "Read resource data from /var/backup and insert into storage",
+]
+
+[[method]]
+name    = "apply"
+summary = "Converge this domain on the corpus at `<dir>/<Type>/<sid>.otoml`"
+purposes = [
+  "Sync the resource database with the snapshot",
+  "Align the resource database with the file backup",
+  "Reconcile resource data with the backup files",
+  "Bring the resource database into agreement with the file corpus",
+  "Synchronize the resource store with /var/backup/resource",
+]
+
+[[method]]
+name    = "plan"
+summary = "What `apply` WOULD do with the corpus at `<dir>`, without writing anything"
+purposes = [
+  "Simulate resource sync from backup",
+  "What would change if I apply the resource backup",
+  "Dry-run the resource sync from the backup files",
+  "Test the resource backup restore without applying",
+]

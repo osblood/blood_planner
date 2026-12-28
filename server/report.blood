@@ -1,0 +1,155 @@
+/// The report of a project as Markdown. Every number in it is the number the screens show.
+namespace planner
+
+priv fn day(t: Option<rpcbin.Time>) -> str { if t is .Some(x) { nice_date(x.secs) } else { "—" } }
+
+/// Text inside a table.
+priv fn cell(s: str) -> str { s.replace("|", "\\|").replace("\n", " ") }
+
+/// `AddressedBy`: the report names these values as the code does.
+priv fn camel(word: str) -> str {
+    let out = ""
+    for part in word.split("_") { if part.len() > 0 { out.push(std.text.upper(part[0..1])); out.push(part[1..]) } }
+    out
+}
+
+priv fn markdown_table(mut o: str, columns: Vec<str>, rows: Vec<Vec<str>>) {
+    o.push("| ${std.text.join(columns, " | ")} |\n|${std.text.join(["---" for _ in columns], "|")}|\n")
+    for r in rows { o.push("| ${std.text.join(r, " | ")} |\n") }
+    o.push("\n")
+}
+
+priv fn at_most<T: std.Clone + std.Storable>(rows: Vec<T>, most: u64) -> Vec<T> { rows.slice(0, if rows.len() < most { rows.len() } else { most }) }
+
+pub fn markdown(c: Calc, kind: planner.report.ReportKind) -> str {
+    let d = c.d.clone()
+    let p = d.project.clone()
+    let weekly = kind == .Weekly
+    let o = "# ${p.name}\n\n"
+    if p.description.len() > 0 { o.push("${p.description}\n\n") }
+    o.push("*${store.word(kind)} report, ${nice_date(c.now)}*\n\n")
+    let money = c.money()
+    let load = c.load(30)
+    o.push(attention(c, at_most(c.signals(money, load), if weekly { 15 } else { 100 })))
+    o.push(focus(d))
+    o.push(decisions(d, if weekly { 5 } else { 50 }))
+    if !weekly { o.push(purpose(c)) }
+    o.push(milestone_table(c))
+    if !weekly { o.push(work_tables(c)) }
+    o.push(money_part(money))
+    o.push("## People\n\n")
+    markdown_table(mut o, ["Person", "About", "Booked, next 30 days"], [[cell(m.name), cell(m.about), booked(load, sid_of(m))] for m in d.members])
+    if kind == .Full { o.push(links_and_ledger(d, money.currency)) }
+    o
+}
+
+priv fn booked(load: Vec<planner.track.Load>, sid: str) -> str {
+    for l in load { if l.sid == sid { return "${plain_number(l.booked)} of ${plain_number(l.capacity)} days (${l.pct} %)" } }
+    ""
+}
+
+priv fn member_name(d: ProjectData, sid: str) -> str { if row(d.members, sid) is .Some(m) { m.name.clone() } else { "" } }
+
+priv fn attention(c: Calc, signals: Vec<planner.track.Signal>) -> str {
+    let o = "## Needs attention\n\n"
+    if signals.len() == 0 { return "${o}Nothing needs attention.\n\n" }
+    markdown_table(mut o, ["Signal", "Item", "Why", "Owner"], [[store.word(s.kind).replace("_", " "), "${s.code} ${cell(s.title)}", cell(s.reason), member_name(c.d, s.owner_sid)] for s in signals])
+    o
+}
+
+priv fn focus(d: ProjectData) -> str {
+    let f = d.project.focus.clone()
+    if f.now.len() == 0 && f.next.len() == 0 { return "## Focus\n\nNo focus agreed yet.\n\n" }
+    let o = "## Focus\n\n"
+    for (title, list) in [("Now", f.now), ("Next", f.next), ("Later", f.later)] {
+        if list.len() > 0 { o.push("**$title:** ${std.text.join([label_of(d, r.kind, r.sid) for r in list], " · ")}\n\n") }
+    }
+    if f.agreed_at is .Some(t) { o.push("*Agreed ${nice_date(t.secs)}.*\n\n") }
+    o
+}
+
+priv fn decisions(d: ProjectData, most: u64) -> str {
+    let all = d.decisions.clone()
+    if all.len() == 0 { return "" }
+    all.sort_by() { a, b => b.date.secs.cmp(a.date.secs) }
+    let o = "## Decisions\n\n"
+    markdown_table(mut o, ["Date", "Decision", "By"], [[nice_date(x.date.secs), cell(x.title), std.text.join([member_name(d, m) for m in x.by], ", ")] for x in at_most(all, most)])
+    o
+}
+
+priv fn state_words(c: Calc, kind: planner.project.ItemKind, sid: str) -> str { if c.state(kind, sid) is .Some(s) { words(s) } else { "" } }
+
+priv fn risk(s: planner.plan.Swot) -> str { let n = s.impact.to_u64() * s.likelihood.to_u64(); if n > 0 { "$n" } else { "—" } }
+
+priv fn purpose(c: Calc) -> str {
+    let d = c.d.clone()
+    let o = "## Purpose\n\n${if d.project.purpose.statement.len() == 0 { "*Not written yet.*" } else { d.project.purpose.statement.clone() }}\n\n"
+    if d.measures.len() > 0 {
+        markdown_table(mut o, ["Measure", "Target", "By", "Now"], [[cell(m.name), cell(m.target), day(m.by), if m.current.len() == 0 { "—" } else { m.current.clone() }] for m in d.measures])
+    }
+    if d.swots.len() > 0 {
+        o.push("## Where we stand\n\n")
+        markdown_table(mut o, ["Code", "Item", "Risk", "Response", "State"], [[s.code.clone(), cell(s.title), risk(s), cell(s.response_note), state_words(c, .Swot, sid_of(s))] for s in d.swots])
+    }
+    o
+}
+
+priv fn milestone_table(c: Calc) -> str {
+    let all = c.d.milestones.clone()
+    all.sort_by() { a, b => time_or_never(a.target_date).cmp(time_or_never(b.target_date)) }
+    let rows: Vec<Vec<str>> = []
+    for m in all {
+        if c.states.get_view(key(.Milestone, sid_of(m))) is .Some(s) { rows.push([m.code.clone(), cell(m.title), day(m.target_date), day(s.forecast), words(s.label), s.progress_of.clone()]) }
+    }
+    let o = "## Milestones\n\n"
+    markdown_table(mut o, ["Code", "Milestone", "Target", "Forecast", "State", "Progress"], rows)
+    o
+}
+
+priv fn work_tables(c: Calc) -> str {
+    let d = c.d.clone()
+    let o = "## Requirements\n\n"
+    markdown_table(mut o, ["Code", "Requirement", "Priority", "State", "Met by"], [
+        [r.code.clone(), cell(r.title), camel(store.word(r.priority)), state_words(c, .Requirement, sid_of(r)), cell(std.text.join([label_of(d, x.kind, x.sid) for x in c.onto(.Requirement, sid_of(r), .MetBy)], ", "))]
+        for r in d.requirements
+    ])
+    let rows: Vec<Vec<str>> = []
+    for x in d.deliverables {
+        let sid = sid_of(x)
+        let repos = [l.repo.clone() for l in d.code_links if l.item_sid == sid && l.item_kind == .Deliverable]
+        if c.states.get_view(key(.Deliverable, sid)) is .Some(s) { rows.push([x.code.clone(), cell(x.title), day(x.due), day(s.forecast), words(s.label), std.text.join(repos, ", ")]) }
+    }
+    o.push("## Deliverables\n\n")
+    markdown_table(mut o, ["Code", "Deliverable", "Due", "Forecast", "State", "Built in"], rows)
+    o
+}
+
+priv fn money_part(m: planner.track.MoneySummary) -> str {
+    let cur = m.currency.clone()
+    let over = if m.overshoot > 0.0 && m.budget > 0.0 { " (**+${money_exact(cur, m.overshoot)} over**)" } else { "" }
+    let o = "## Money\n\nBudget ${money_exact(cur, m.budget)} · spent ${money_exact(cur, m.spent)} · committed ${money_exact(cur, m.committed)} · forecast at end ${money_exact(cur, m.forecast_end)}$over.\n\n"
+    if m.centers.len() > 0 {
+        markdown_table(mut o, ["Cost center", "Budget", "Committed", "Spent", "Left", "Use"], [[cell(x.name), money_exact(cur, x.budget), money_exact(cur, x.committed), money_exact(cur, x.spent), money_exact(cur, x.left), "${x.pct} %"] for x in m.centers])
+    }
+    if m.revenue_expected > 0.0 || m.revenue_done > 0.0 { o.push("Revenue: ${money_exact(cur, m.revenue_done)} received of ${money_exact(cur, m.revenue_expected)} expected.\n\n") }
+    o
+}
+
+priv fn paid_for(d: ProjectData, e: planner.money.Entry) -> str { if e.for_kind is .Some(k) { label_of(d, k, e.for_sid) } else { "" } }
+
+/// The currency of an amount: its own, or that of the project.
+priv fn currency_of(own: str, of_project: str) -> str { if own.len() == 0 { of_project.clone() } else { own.clone() } }
+
+priv fn links_and_ledger(d: ProjectData, currency: str) -> str {
+    let o = "## Links\n\n"
+    markdown_table(mut o, ["From", "Relation", "To"], [[cell(label_of(d, l.from_kind, l.from_sid)), camel(store.word(l.rel)), cell(label_of(d, l.to_kind, l.to_sid))] for l in d.links])
+    if d.entries.len() == 0 { return o }
+    let all = d.entries.clone()
+    all.sort_by() { a, b => a.date.secs.cmp(b.date.secs) }
+    o.push("## Ledger\n\n")
+    markdown_table(mut o, ["Date", "Entry", "Kind", "State", "Amount", "For"], [
+        [nice_date(e.date.secs), cell(e.title), camel(store.word(e.kind)), camel(store.word(e.state)), money_exact(currency_of(e.currency, currency), e.amount), paid_for(d, e)]
+        for e in all
+    ])
+    o
+}

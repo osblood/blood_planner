@@ -1,0 +1,450 @@
+O:
+format  = "hero.intent/1"
+level   = "domain"
+module  = "hero_planner"
+domain  = "money"
+summary = "Cost and revenue centers, the ledger of costs and revenues as they happen, and currency rates."
+source_hash = "sha256:ae1dd077038b908d0308f8b0957a51a52903439b168486fb8d6e62e7d1149a8e"
+
+purposes = [
+  "Set up a new cost center for marketing",
+  "Delete the currency rate for JPY",
+  "Record a cost of 5000 euros for the development center",
+  "Sync all booking entries to the ledger",
+  "What's the budget for the operations cost center?",
+  "How many currency rates are configured?",
+  "Is there a revenue entry for last month?",
+  "Marketing cost center exceeded its allocated budget by 15%",
+  "Some entries are still in planned state",
+  "The exchange rate for USD seems wrong",
+  "I need to see the total costs by cost center",
+  "Show me the sum of all cost entries for Q1 this year",
+  "How do I track project money?",
+  "Can you show me the budget for the R&D cost center?",
+  "Upsert cost center 3",
+  "List all currency rates",
+  "Apply the cost center budget adjustments for Q2",
+  "Set the EUR/USD rate to 1.1",
+  "export: save all cost centers for project Alpha to a CSV file",
+  "ci: check that all entries are committed",
+]
+
+[[method]]
+name    = "cost_center_get"
+summary = "Load a single `CostCenter` by SmartID"
+purposes = [
+  "Show me the details of cost center 'c456'",
+  "What is the owner of cost center 'engineering'?",
+  "The cost center for admin has no description",
+  "I need the full information of cost center 'ops'",
+  "I'd like to see the cost center for research",
+]
+
+[[method]]
+name    = "cost_center_set"
+summary = "Create or update a `CostCenter` (upsert)"
+purposes = [
+  "Create a new cost center for infrastructure",
+  "Can you update the budget of cost center 'infra' to 50000?",
+  "The budget for cost center 'training' should be increased to 80k",
+  "I want to add a cost center called 'R&D' with a budget of 200k",
+  "Update the description of cost center 'c001' to 'IT operations'",
+]
+
+[[method]]
+name    = "cost_center_delete"
+summary = "Delete a `CostCenter` by SmartID"
+purposes = [
+  "Remove the cost center for QA testing",
+  "Can you delete the cost center with sid 'abc'?",
+  "Delete the research department cost center",
+  "I want to get rid of the old training cost center",
+  "Delete cost center 'c123' from the database",
+]
+
+[[method]]
+name    = "cost_center_list"
+summary = "Return an **array of strings, each a `CostCenter` SmartID (sid)**"
+purposes = [
+  "List all cost center IDs",
+  "Can you give me the sids of every cost center?",
+  "Give me the sids of all cost centers for the current project",
+  "I want a lightweight list of all cost center references",
+  "Get the sids of cost centers for project 'beta'",
+]
+
+[[method]]
+name    = "cost_center_list_full"
+summary = "Return every `CostCenter` **fully hydrated** (the whole object each)"
+purposes = [
+  "Show me every cost center with all fields",
+  "What are the complete details of all cost centers?",
+  "The cost center overview page shows only names",
+  "I need the full data of every cost center for the report",
+  "Export every cost center with all fields for analysis",
+]
+
+[[method]]
+name    = "cost_center_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Can you confirm the existence of the development cost center",
+  "Is there a cost center named 'Sales'?",
+  "The cost center for design might not be there",
+  "Is the cost center for legal still active?",
+  "Does cost center 'marketing' still exist?",
+]
+
+[[method]]
+name    = "cost_center_find"
+summary = "Filter `CostCenter` rows by field value"
+purposes = [
+  "Find all cost centers under project 'projA'",
+  "Which cost centers belong to the marketing department?",
+  "Show me cost centers owned by user jane",
+  "I want to locate the cost center with budget over 100k",
+  "Search for cost centers with owner 'john'",
+]
+
+[[method]]
+name    = "cost_center_page"
+summary = "One WINDOW of `CostCenter` SmartIDs"
+purposes = [
+  "Can I browse cost center references in batches of 50?",
+  "Get the next batch of 50 cost center identifiers",
+  "I want to see the list of cost center IDs starting from the 150th record",
+  "Advance to the next set of cost center references",
+]
+
+[[method]]
+name    = "cost_center_page_full"
+summary = "One WINDOW of `CostCenter` rows, hydrated"
+purposes = [
+  "What are the complete cost center records on the third page?",
+  "Show me the full cost center data for page 3",
+  "Fetch 60 full cost center records from the beginning",
+  "Show me cost centers 50 to 100 with all fields populated",
+  "List cost centers with budget over 100k, 20 at a time",
+]
+
+[[method]]
+name    = "currency_rate_get"
+summary = "Load a single `CurrencyRate` by SmartID"
+purposes = [
+  "Get the exchange rate details for the code 'USD'",
+  "I need to see the stored AUD exchange rate value",
+  "Fetch the JPY rate from the database",
+  "Retrieve the CNY currency rate details",
+]
+
+[[method]]
+name    = "currency_rate_set"
+summary = "Create or update a `CurrencyRate` (upsert)"
+purposes = [
+  "Add a new currency rate for Brazilian Real with rate 5.2",
+  "Can you update the rate for EUR to 1.2?",
+  "Update the USD rate to match the current market value",
+  "Set the INR rate to 74.5 and name it Indian Rupee",
+  "Change the EUR rate to 1.12 and update the name",
+]
+
+[[method]]
+name    = "currency_rate_delete"
+summary = "Delete a `CurrencyRate` by SmartID"
+purposes = [
+  "Remove the currency rate for GBP",
+  "Can you delete the exchange rate for JPY?",
+  "Delete the AUD rate that is no longer needed",
+  "I want to purge the currency rate for CNY",
+  "Erase the currency rate record for the Japanese Yen",
+]
+
+[[method]]
+name    = "currency_rate_list"
+summary = "Return an **array of strings, each a `CurrencyRate` SmartID (sid)**"
+purposes = [
+  "Give me the sids of every exchange rate in the database",
+  "Can you give me the sids of every exchange rate?",
+  "I only need the sids of all exchange rates on file",
+  "Retrieve only the sids of all currency rates",
+  "Get the sids of all currency rates",
+]
+
+[[method]]
+name    = "currency_rate_list_full"
+summary = "Return every `CurrencyRate` **fully hydrated** (the whole object each)"
+purposes = [
+  "I need the complete data of all exchange rates for the audit",
+  "What are the complete details of all exchange rates?",
+  "What are the full details of all currency rates?",
+  "Download the full list of exchange rates",
+  "Get every exchange rate object with all fields",
+]
+
+[[method]]
+name    = "currency_rate_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Check if a rate for Swiss Franc is recorded",
+  "Confirm the presence of the USD rate in the system",
+  "Does a CAD rate exist in the records",
+]
+
+[[method]]
+name    = "currency_rate_find"
+summary = "Filter `CurrencyRate` rows by field value"
+purposes = [
+  "Find all currency rates for project 'global'",
+  "Which currency rates have a rate above 1.5?",
+  "List currency rates with rate above 1.0",
+  "I want to search for rates by currency code",
+  "Look up currency rates with code 'USD'",
+]
+
+[[method]]
+name    = "currency_rate_page"
+summary = "One WINDOW of `CurrencyRate` SmartIDs"
+purposes = [
+  "Can I get the next 40 currency rate references?",
+  "Show me the second page of currency rate identifiers",
+  "Fetch 25 currency rate sids starting at offset 80",
+  "I want to browse exchange rates in pages",
+  "Get page of currency rates with offset 100",
+]
+
+[[method]]
+name    = "currency_rate_page_full"
+summary = "One WINDOW of `CurrencyRate` rows, hydrated"
+purposes = [
+  "I need the complete rate records for currencies starting with C, 10 per page",
+  "Get the next 15 fully detailed currency rates",
+  "The window of currency rate rows is shorter than my limit of 100",
+  "Show me 30 full currency rate rows starting at row 200",
+]
+
+[[method]]
+name    = "entry_get"
+summary = "Load a single `Entry` by SmartID"
+purposes = [
+  "What is the amount of the cost entry with sid 'e789'?",
+  "Show me the details of the marketing cost entry",
+  "Show me the revenue entry from March for consulting services",
+  "Retrieve the cost entry linked to booking BKG-045",
+]
+
+[[method]]
+name    = "entry_set"
+summary = "Create or update a `Entry` (upsert)"
+purposes = [
+  "Create a cost entry of 2000 for office supplies in the admin center",
+  "Set the office supplies entry amount to 750",
+]
+
+[[method]]
+name    = "entry_delete"
+summary = "Delete a `Entry` by SmartID"
+purposes = [
+  "Remove the cost entry for the monthly internet bill",
+  "Remove the mistaken cost entry for freelance developer",
+  "I want to erase the planned cost for travel",
+]
+
+[[method]]
+name    = "entry_list"
+summary = "Return an **array of strings, each a `Entry` SmartID (sid)**"
+purposes = [
+  "Retrieve the sids of entries created last month",
+  "I need the sids of revenue entries from last quarter",
+]
+
+[[method]]
+name    = "entry_list_full"
+summary = "Return every `Entry` **fully hydrated** (the whole object each)"
+purposes = [
+  "Dump all entry objects with all fields to process offline",
+  "The entry overview shows only dates, not amounts",
+]
+
+[[method]]
+name    = "entry_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Is there an entry for the annual software license fee?",
+  "Confirm that the training cost entry is in the system",
+  "Check that the server hardware cost entry is recorded",
+]
+
+[[method]]
+name    = "entry_find"
+summary = "Filter `Entry` rows by field value"
+purposes = [
+  "Find entries for project 'alpha' with kind cost",
+  "How to find entries by kind?",
+  "From CI: find entries with kind cost",
+]
+
+[[method]]
+name    = "entry_page"
+summary = "One WINDOW of `Entry` SmartIDs"
+purposes = [
+  "Chunk the entry sid list into pages of 80",
+  "The entry sid list is enormous, chunk it into windows of 150",
+  "Batch job: paginate entry sids with limit 120",
+]
+
+[[method]]
+name    = "entry_page_full"
+summary = "One WINDOW of `Entry` rows, hydrated"
+purposes = [
+  "Load full entry page with all fields for project X",
+  "Batch job: fetch full entries for project X with all fields",
+]
+
+[[method]]
+name    = "revenue_center_get"
+summary = "Load a single `RevenueCenter` by SmartID"
+purposes = [
+  "Get revenue center by sid 'rc-123'",
+  "How to retrieve a revenue center?",
+  "The revenue center data is outdated",
+  "I require the revenue center for reporting",
+  "Retrieve the revenue center named 'Q4 promotions' by its sid",
+]
+
+[[method]]
+name    = "revenue_center_set"
+summary = "Create or update a `RevenueCenter` (upsert)"
+purposes = [
+  "Create revenue center with name 'Marketing' and expected 50000",
+  "How to create or update a revenue center?",
+  "The revenue center values are wrong",
+  "I must save the revenue center changes",
+  "In code: upsert revenue center for project X",
+]
+
+[[method]]
+name    = "revenue_center_delete"
+summary = "Delete a `RevenueCenter` by SmartID"
+purposes = [
+  "Delete revenue center sid 'rc-789'",
+  "How to delete a revenue center?",
+  "The revenue center is obsolete",
+  "Remove the revenue center for the discontinued product line",
+  "Automation: remove revenue center 'rc-999'",
+]
+
+[[method]]
+name    = "revenue_center_list"
+summary = "Return an **array of strings, each a `RevenueCenter` SmartID (sid)**"
+purposes = [
+  "List revenue centers for project 'beta'",
+  "How to list revenue centers?",
+  "Show me the revenue centers under project 'alpha'",
+  "Display every revenue center in the system",
+  "Provide the revenue centers with their expected revenue for the report",
+]
+
+[[method]]
+name    = "revenue_center_list_full"
+summary = "Return every `RevenueCenter` **fully hydrated** (the whole object each)"
+purposes = [
+  "List all revenue centers with full data for project 'gamma'",
+  "How to fetch all revenue centers?",
+  "The revenue centers data is not loading",
+  "I want every revenue center for export",
+  "Bulk: fetch all revenue centers for backup",
+]
+
+[[method]]
+name    = "revenue_center_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Check revenue center sid 'rc-000' exists",
+  "How to check if a revenue center exists?",
+  "The revenue center ID is invalid",
+  "I need verification of revenue center 'rc-111' is still there",
+  "From health check: revenue exists for 'rc-222'",
+]
+
+[[method]]
+name    = "revenue_center_find"
+summary = "Filter `RevenueCenter` rows by field value"
+purposes = [
+  "Find revenue centers with kind 'deal' for project 'delta'",
+  "How to search revenue centers?",
+  "The revenue center filter returns nothing",
+  "I need revenue centers where owner is 'John'",
+  "Script: find revenue centers by project 'gamma'",
+]
+
+[[method]]
+name    = "revenue_center_page"
+summary = "One WINDOW of `RevenueCenter` SmartIDs"
+purposes = [
+  "Page through revenue centers with offset 100 and limit 50",
+  "How to paginate revenue centers?",
+  "The revenue centers are many and slow to load",
+  "I want revenue centers in batches of 200",
+  "In batch: page revenue centers with limit 50",
+]
+
+[[method]]
+name    = "revenue_center_page_full"
+summary = "One WINDOW of `RevenueCenter` rows, hydrated"
+purposes = [
+  "Get a page of revenue centers with all fields from offset 0",
+  "How to obtain a page of revenue centers?",
+  "The revenue center page is empty",
+  "I need a window of revenue center records with all details for analysis",
+  "Script: get detailed revenue center rows for project 'gamma' in batches",
+]
+
+[[method]]
+name    = "booking_entries_sync"
+summary = "Rewrites planned entries made from bookings"
+purposes = [
+  "Sync booking entries for project 'delta'",
+  "How to synchronize booking entries?",
+  "The booking entries are out of sync",
+  "I require regeneration of entries from bookings",
+  "Trigger the sync of booking entries for project 'epsilon'",
+]
+
+[[method]]
+name    = "export"
+summary = "Write every record of this domain's rootobjects to `<dir>/<Type>/<sid>.otoml` (OTOML, sid = file"
+purposes = [
+  "Dump all cost centers, revenue centers, entries, and rates to /backup/money",
+  "How do I dump the cost centers and entries to disk?",
+  "I need to save every revenue center and ledger entry to a file set",
+]
+
+[[method]]
+name    = "seed"
+summary = "Load a corpus directory (`<dir>/<Type>/<sid>.otoml`) into this domain through the same write path as"
+purposes = [
+  "Restore the money domain from the backup files in /data/corpus",
+  "Populate the money domain with the records from the provided OTOML files",
+  "In deployment, load the money domain from the corpus at /backup/money",
+]
+
+[[method]]
+name    = "apply"
+summary = "Converge this domain on the corpus at `<dir>/<Type>/<sid>.otoml`"
+purposes = [
+  "Sync the money domain with the directory /srv/corpus/money",
+  "Money domain sync with the corpus failed with an error",
+  "Bring the money domain in line with the latest corpus changes using sync",
+  "While deploying, sync the money domain with the production corpus",
+]
+
+[[method]]
+name    = "plan"
+summary = "What `apply` WOULD do with the corpus at `<dir>`, without writing anything"
+purposes = [
+  "Preview the changes that would be made to the money domain from directory /tmp/corpus",
+  "What would change if I synced the money domain with the corpus at /data/money?",
+  "Based on the dry-run, several revenue centers in the money domain would be removed",
+  "Before running apply, check what changes are pending for the money domain",
+  "First, run the dry-run for the money domain to see what will change",
+]

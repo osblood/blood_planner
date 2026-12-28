@@ -1,0 +1,24 @@
+# hero_planner.work — the caller's work across every project (docs 11_track/05_my_work.md)
+#
+# A domain of its own, not in track: an app that reads it (Tasks) checks its
+# screens against the Planner it runs on, and a Planner without this domain
+# then leaves the app's bundled contract in place instead of failing the check.
+
+# One open item owned by the caller, in any project.
+MyItem = {
+  project_sid:  str
+  project_name: str
+  item:         project:ItemRef
+  code:         str
+  title:        str
+  due?:         otime
+  label:        str   # status word: planned | open | on track | late | at risk | gap
+  stale:        bool  # its project is a copy that may be out of date (behind or joining)
+}
+
+service WorkService {
+  version:     "0.1.0"
+  description: "The caller's own work across every project: what is assigned to them."
+
+  work_mine() -> [MyItem] @readonly # the caller's open milestones, requirements, deliverables and cards in every project but templates, closed ones and copies no longer shared
+}

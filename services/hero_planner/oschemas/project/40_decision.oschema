@@ -1,0 +1,25 @@
+# hero_planner.project — Decision and FocusSession
+
+# Decision [rootobject]
+# A dated record of what was decided, by whom, about which items.
+Decision = {
+  project_sid: str @index @ref(Project)
+  date:        otime
+  title:       str @nonblank
+  note:        str
+  kind:        DecisionKind = "other" @index
+  by:          [str]                         # member sids
+  about:       [ItemRef]
+}
+
+# FocusSession [rootobject]
+# Members rank items now/next/later; closing it records the agreed focus.
+FocusSession = {
+  project_sid:  str @index @ref(Project)
+  opened_at:    otime
+  closes_at?:   otime
+  state:        SessionState = "open" @index
+  participants: [str]                        # member sids
+  ballots:      [Ballot]
+  decision_sid: str @ref(Decision)           # ""=not closed
+}

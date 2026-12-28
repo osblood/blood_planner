@@ -1,0 +1,14 @@
+# hero_planner.board — custom RPCs
+
+CardMoveReq = {
+  card_sid: str
+  column:   str
+  position: f64 # ?=end of column when < 0
+}
+
+service BoardService {
+  version:     "0.2.0"
+  description: "Kanban boards and cards of a project."
+
+  card_move(req: CardMoveReq) -> Card # moves card to column at position (< 0 appends at end)
+}

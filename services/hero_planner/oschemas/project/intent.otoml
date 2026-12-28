@@ -1,0 +1,768 @@
+O:
+format  = "hero.intent/1"
+level   = "domain"
+module  = "hero_planner"
+domain  = "project"
+summary = "Projects, their people, purpose, focus and decisions; codes, export and import."
+source_hash = "sha256:562e0210ce442b19f050226d7ba82ce83dceb831cc91a20631edae1148c4cdc8"
+
+purposes = [
+  "Show me the beneficiaries for project X",
+  "How do I record a decision about scope?",
+  "The focus session is still open but everyone voted",
+  "I need to export the entire project as JSON",
+  "Who is this project for?",
+  "List all decisions made last week",
+  "Erase the beneficiary Client A from project Alpha",
+  "Verify if decision with id D-123 exists",
+  "Open a new focus ranking session for the team",
+  "Can I see the purpose statement of project Beta?",
+  "The project description is missing",
+  "I want to close the focus session and record the agreed ranking",
+  "What's the project about?",
+  "Clone the project structure only",
+  "Update a member's email address in the project",
+  "Create a new measure with target date",
+  "Delete all decisions of type risk from project Delta",
+  "Is there a focus session open for project Epsilon?",
+  "The list of beneficiaries is empty even though I added one",
+  "Review the purpose with the team",
+]
+
+[[method]]
+name    = "beneficiary_get"
+summary = "Load a single `Beneficiary` by SmartID"
+purposes = [
+  "Fetch the beneficiary with sid B-123",
+  "Can you show me the details of beneficiary X?",
+  "I clicked on the beneficiary but nothing loaded",
+  "Look up the full record of that beneficiary",
+  "Get the beneficiary record for sid B-456",
+]
+
+[[method]]
+name    = "beneficiary_set"
+summary = "Create or update a `Beneficiary` (upsert)"
+purposes = [
+  "Add a new beneficiary named Client Corp",
+  "How to update the need field of an existing beneficiary?",
+  "Record a new beneficiary for the client onboarding project",
+  "Create a beneficiary for the end users",
+  "Set beneficiary sid B-789 with new need value",
+]
+
+[[method]]
+name    = "beneficiary_delete"
+summary = "Delete a `Beneficiary` by SmartID"
+purposes = [
+  "Remove the beneficiary with sid B-111",
+  "Can I delete a beneficiary from the project?",
+  "The beneficiary I deleted still shows up",
+  "I must remove that old beneficiary",
+  "Delete beneficiary sid B-222",
+]
+
+[[method]]
+name    = "beneficiary_list"
+summary = "Return an **array of strings, each a `Beneficiary` SmartID (sid)**"
+purposes = [
+  "List all beneficiaries in the project",
+  "How many beneficiaries do we have?",
+  "Could you give me the sids of all beneficiaries in project Omega",
+  "I require the sid list of all beneficiaries",
+  "Send me all beneficiary sids",
+]
+
+[[method]]
+name    = "beneficiary_list_full"
+summary = "Return every `Beneficiary` **fully hydrated** (the whole object each)"
+purposes = [
+  "Fetch all beneficiaries with their full details",
+  "May I have the complete beneficiary records at once?",
+  "Give me every beneficiary with all its fields for the audit",
+  "Retrieve all beneficiary objects from the project",
+  "Get full beneficiary list for project Beta",
+]
+
+[[method]]
+name    = "beneficiary_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Check if beneficiary sid B-333 exists",
+  "Does beneficiary exist with id B-444?",
+  "Is there a beneficiary with sid B-777 in the system",
+  "We must verify that the beneficiary is still there",
+  "Verify beneficiary sid B-666 exists",
+]
+
+[[method]]
+name    = "beneficiary_find"
+summary = "Filter `Beneficiary` rows by field value"
+purposes = [
+  "Find beneficiaries for project Gamma",
+  "How to search for beneficiaries by project?",
+  "Get all beneficiaries whose need field contains training",
+  "I require all beneficiaries of project Delta",
+  "Search beneficiaries by project sid P-777",
+]
+
+[[method]]
+name    = "beneficiary_page"
+summary = "One WINDOW of `Beneficiary` SmartIDs"
+purposes = [
+  "Get the initial set of beneficiary sids for project Beta",
+  "Fetch the second page of beneficiary sids for project Gamma with limit 30",
+  "Load the first 40 beneficiary sids",
+  "Fetch the next chunk of beneficiary sids",
+  "Obtain a batch of beneficiary sids up to 100",
+]
+
+[[method]]
+name    = "beneficiary_page_full"
+summary = "One WINDOW of `Beneficiary` rows, hydrated"
+purposes = [
+  "Load a page of full beneficiary records",
+  "What is the way to get a page of beneficiaries with all fields?",
+  "The full page of beneficiaries is missing some data",
+  "I wish to load a batch of beneficiary details",
+  "Fetch a batch of complete beneficiary records for project Zeta limit 50",
+]
+
+[[method]]
+name    = "decision_get"
+summary = "Load a single `Decision` by SmartID"
+purposes = [
+  "Fetch the decision with sid D-001",
+  "Load the full decision object for sid D-007",
+  "Can I see the note on decision D-009",
+  "Retrieve the decision record for that meeting",
+  "Get decision by sid D-003",
+]
+
+[[method]]
+name    = "decision_set"
+summary = "Create or update a `Decision` (upsert)"
+purposes = [
+  "Store a decision about the budget limit we agreed on",
+  "Create a new decision about the risk we identified",
+]
+
+[[method]]
+name    = "decision_delete"
+summary = "Delete a `Decision` by SmartID"
+purposes = [
+  "Remove the decision with sid D-005",
+  "Can I delete a decision from the project?",
+  "I deleted decision D-009 but it still appears in the decision list",
+  "That incorrect decision needs to be removed",
+  "Delete decision D-006",
+]
+
+[[method]]
+name    = "decision_list"
+summary = "Return an **array of strings, each a `Decision` SmartID (sid)**"
+purposes = [
+  "Fetch all decision sids for project Theta",
+  "I need the sids of all decisions in project Kappa",
+  "The decision list for project Nu returns fewer sids than expected",
+  "Give me every decision sid that exists in the system",
+  "Get decision sids for project Eta",
+]
+
+[[method]]
+name    = "decision_list_full"
+summary = "Return every `Decision` **fully hydrated** (the whole object each)"
+purposes = [
+  "Fetch all decisions with full details",
+  "May I obtain the complete decision records?",
+  "I want the complete decision records not just the identifiers",
+  "Dump all decisions fully",
+  "Retrieve all decision objects",
+]
+
+[[method]]
+name    = "decision_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Check if decision sid D-007 exists",
+  "Does decision exist with id D-008?",
+  "The decision D-009 might have been deleted",
+  "We must check that decision D-010 still exists",
+  "Verify decision D-011 exists",
+]
+
+[[method]]
+name    = "decision_find"
+summary = "Filter `Decision` rows by field value"
+purposes = [
+  "Find decisions of kind risk for project Iota",
+  "Search for decisions of kind risk in project Mu",
+  "The decision search returned too many results for project Mu",
+  "Get all decisions that have kind budget in project Nu",
+  "Get all decisions in project Omicron",
+]
+
+[[method]]
+name    = "decision_page"
+summary = "One WINDOW of `Decision` SmartIDs"
+purposes = [
+  "Get the initial batch of decision identifiers",
+  "I want to walk through decisions in chunks of 50",
+  "The window of decisions I got seems truncated",
+  "Fetch a chunk of decision identifiers with a maximum of 50",
+]
+
+[[method]]
+name    = "decision_page_full"
+summary = "One WINDOW of `Decision` rows, hydrated"
+purposes = [
+  "Retrieve a page of full decision records",
+  "How to get a page of decisions with all fields?",
+  "The full decision page is missing some notes",
+  "I aim to load a batch of decision details",
+  "Load a complete set of decision records for project Kappa",
+]
+
+[[method]]
+name    = "focus_session_get"
+summary = "Load a single `FocusSession` by SmartID"
+purposes = [
+  "Fetch the focus session with sid FS-001",
+  "What does session FS-002 contain?",
+  "The focus session I retrieved has no ballots listed",
+  "Retrieve the focus session record",
+  "Load the details of focus session FS-012",
+]
+
+[[method]]
+name    = "focus_session_set"
+summary = "Create or update a `FocusSession` (upsert)"
+purposes = [
+  "Create a new focus session for the team",
+  "What's the way to update the participants in a focus session?",
+  "The focus session I opened has the wrong closing deadline",
+  "I want to update the closing deadline for the focus session",
+  "Set focus session sid FS-004 with new participants",
+]
+
+[[method]]
+name    = "focus_session_delete"
+summary = "Delete a `FocusSession` by SmartID"
+purposes = [
+  "Remove the focus session with sid FS-005",
+  "Can I delete a focus session?",
+  "After deleting the focus session it still appears in the list",
+  "Delete the focus session that is obsolete",
+  "Wipe the focus session FS-006 as it is empty",
+]
+
+[[method]]
+name    = "focus_session_list"
+summary = "Return an **array of strings, each a `FocusSession` SmartID (sid)**"
+purposes = [
+  "List all focus sessions in the project",
+  "How many focus sessions have been held?",
+  "I get no sids when listing focus sessions",
+  "Hand me the sids of all focus sessions",
+  "Give me the identifiers of all focus sessions in project Pi",
+]
+
+[[method]]
+name    = "focus_session_list_full"
+summary = "Return every `FocusSession` **fully hydrated** (the whole object each)"
+purposes = [
+  "Fetch all focus sessions with full details",
+  "Could I obtain the complete focus session records?",
+  "I need the full focus session objects not just the sids",
+  "Dump all focus sessions fully",
+  "Retrieve all focus session objects",
+]
+
+[[method]]
+name    = "focus_session_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Check if focus session sid FS-007 exists",
+  "Does a focus session with sid FS-011 exist",
+  "The focus session FS-009 seems to be missing",
+  "We must confirm that the focus session is still there",
+  "Verify focus session FS-010 exists",
+]
+
+[[method]]
+name    = "focus_session_find"
+summary = "Filter `FocusSession` rows by field value"
+purposes = [
+  "Find all open focus sessions in my project",
+  "Which focus sessions are still open?",
+  "I searched for focus sessions in project 123 and got no results",
+  "Search for closed focus sessions in project Rho",
+  "Locate focus sessions in project p456 that are closed",
+]
+
+[[method]]
+name    = "focus_session_page"
+summary = "One WINDOW of `FocusSession` SmartIDs"
+purposes = [
+  "Page through focus sessions in my project, first 50",
+  "What are the next 20 focus sessions after offset 100?",
+  "The focus session page returned only 10 items but I expected more",
+  "Fetch a limited set of focus session identifiers for project p789",
+  "Request a page of open focus sessions with limit 200",
+]
+
+[[method]]
+name    = "focus_session_page_full"
+summary = "One WINDOW of `FocusSession` rows, hydrated"
+purposes = [
+  "Show me the full details of focus sessions, page by page",
+  "Can I get a page of focus session objects with all fields?",
+  "Give me a batch of full focus session objects for project Tau",
+  "Get hydrated focus session rows for project 'p321' with limit 100",
+  "Show me the full focus session objects for project p999, 50 per page",
+]
+
+[[method]]
+name    = "measure_get"
+summary = "Load a single `Measure` by SmartID"
+purposes = [
+  "Load measure by sid 'm123'",
+  "What is the current value of measure 'm456'?",
+  "The measure object for sid m444 won't load",
+  "I need the full measure object for sid 'm789'",
+  "get measure with sid 'mabc'",
+]
+
+[[method]]
+name    = "measure_set"
+summary = "Create or update a `Measure` (upsert)"
+purposes = [
+  "Save this measure with target 'less than 10 errors'",
+  "Can I update the current value of measure 'm111'?",
+  "I tried to set the measure but got an error",
+  "Create a measure with target response time under 2 seconds",
+  "Update the target of measure m222 to 90 percent coverage",
+]
+
+[[method]]
+name    = "measure_delete"
+summary = "Delete a `Measure` by SmartID"
+purposes = [
+  "Delete measure 'm333'",
+  "How do I remove a measure from my project?",
+  "This measure is outdated and should be removed",
+  "Clean up old measures from the project",
+  "remove measure with sid 'm444'",
+]
+
+[[method]]
+name    = "measure_list"
+summary = "Return an **array of strings, each a `Measure` SmartID (sid)**"
+purposes = [
+  "Get the identifiers of all measures in project Upsilon",
+  "What are the sids of every measure?",
+  "When I list measures for project Rho, only one sid appears but there should be five",
+  "Give me the sids of all measures in the project",
+  "Retrieve all measure sids from the project",
+]
+
+[[method]]
+name    = "measure_list_full"
+summary = "Return every `Measure` **fully hydrated** (the whole object each)"
+purposes = [
+  "Give me all measures with their full details",
+  "Is there a way to get every measure object at once?",
+  "I want to download all measure objects in one request",
+  "Provide all measure records with full details",
+  "Export all measure records for offline review",
+]
+
+[[method]]
+name    = "measure_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Check if measure 'm555' exists",
+  "Does measure 'm666' exist?",
+  "When I check measure m333 it says it doesn't exist",
+  "Verify that measure 'm777' is still there",
+  "Does measure m888 still exist",
+]
+
+[[method]]
+name    = "measure_find"
+summary = "Filter `Measure` rows by field value"
+purposes = [
+  "Find measures in project 'p111'",
+  "Which measures have a target date set?",
+  "The measure search for project 'p222' returned nothing",
+  "Look for measures with a current value recorded",
+  "Look up all measures in the project called Alpha",
+]
+
+[[method]]
+name    = "measure_page"
+summary = "One WINDOW of `Measure` SmartIDs"
+purposes = [
+  "Page through measures in project 'p444'",
+  "Browse measures in pages of 40",
+  "Fetch the third page of measure sids for project Upsilon with limit 20",
+  "Retrieve a page of measure sids for project p555",
+  "Fetch a page of measure sids for project Delta with limit 50",
+]
+
+[[method]]
+name    = "measure_page_full"
+summary = "One WINDOW of `Measure` rows, hydrated"
+purposes = [
+  "I need a page of complete measure objects for my project",
+  "The measure listing only gives IDs, but I need the full measure data",
+  "Get complete measure objects for project Epsilon in batches of 50 starting from the beginning",
+  "Give me 200 complete measure records for project Eta",
+]
+
+[[method]]
+name    = "member_get"
+summary = "Load a single `Member` by SmartID"
+purposes = [
+  "Load member 'mbr123'",
+  "Look up the member with sid mbr456 to see their role and capacity",
+  "I cannot retrieve the member record for sid mbr789 when I click on their name",
+  "Fetch the member record for sid mbr789",
+  "get member with sid 'mbrabc'",
+]
+
+[[method]]
+name    = "member_set"
+summary = "Create or update a `Member` (upsert)"
+purposes = [
+  "Update the capacity days for member 'mbr333'",
+  "Change the capacity days for a member without touching other fields",
+]
+
+[[method]]
+name    = "member_delete"
+summary = "Delete a `Member` by SmartID"
+purposes = [
+  "Remove member 'mbr555' from the project",
+  "I want to remove a member who left the company from the project",
+  "This member left the project and should be removed",
+  "After a project ends, I need to delete all members who are no longer active",
+  "delete member with sid 'mbr666'",
+]
+
+[[method]]
+name    = "member_list"
+summary = "Return an **array of strings, each a `Member` SmartID (sid)**"
+purposes = [
+  "List all member sids in my project",
+  "Provide the sids of all members in the project",
+  "When I call the member list for my project, I get an empty array",
+  "I need an array of all member sids for my project to iterate over",
+  "fetch every member sid",
+]
+
+[[method]]
+name    = "member_list_full"
+summary = "Return every `Member` **fully hydrated** (the whole object each)"
+purposes = [
+  "Is there a way to get every member object at once?",
+  "Fetching each member individually is too many calls",
+  "As a backup, I want to fetch every member object in one call",
+  "Download all member objects",
+]
+
+[[method]]
+name    = "member_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Check if member 'mbr777' exists",
+  "Does member 'mbr888' exist?",
+  "Confirm that member sid mbr123 exists before adding",
+  "Verify that member 'mbr999' is still in the project",
+  "test existence of member sid 'mbraaa'",
+]
+
+[[method]]
+name    = "member_find"
+summary = "Filter `Member` rows by field value"
+purposes = [
+  "Find members in project 'p999' with role lead",
+  "Find all members in my project who have a non-empty pubkey",
+  "Filtering members by role 'viewer' in project Chi returns zero matches",
+  "List all team members with role member in project Iota",
+]
+
+[[method]]
+name    = "member_page"
+summary = "One WINDOW of `Member` SmartIDs"
+purposes = [
+  "I want to paginate through member IDs for project Kappa, 30 at a time",
+  "Get the next 40 member IDs from my project starting at position 60",
+  "My project has over 2000 members, so I need to load them in pages of 100",
+  "Retrieve a page of member identifiers for the project called Lambda with limit 75",
+]
+
+[[method]]
+name    = "member_page_full"
+summary = "One WINDOW of `Member` rows, hydrated"
+purposes = [
+  "I need to see a slice of complete member records for my project, 50 at a time",
+  "Give me the first 25 full member records for project Pi",
+  "Fetch the full member objects for project Mu, 50 at a time, starting from the first",
+  "Give me 200 complete member records for project Nu",
+]
+
+[[method]]
+name    = "project_get"
+summary = "Load a single `Project` by SmartID"
+purposes = [
+  "Load project 'proj123'",
+  "What is the purpose statement of project 'proj456'?",
+  "When I click on a project name, the full project object fails to load",
+  "I need the full project object for sid 'proj789'",
+  "get project with sid 'projabc'",
+]
+
+[[method]]
+name    = "project_set"
+summary = "Create or update a `Project` (upsert)"
+purposes = [
+  "Change the state of project 'Beta' to paused",
+  "Change the project state to closed since the work is done",
+]
+
+[[method]]
+name    = "project_delete"
+summary = "Delete a `Project` by SmartID"
+purposes = [
+  "Delete project 'proj444'",
+  "This project is no longer needed and should be deleted",
+  "Remove a paused project that we decided to abandon",
+  "remove project with sid 'proj555'",
+]
+
+[[method]]
+name    = "project_list"
+summary = "Return an **array of strings, each a `Project` SmartID (sid)**"
+purposes = [
+  "Give me an array of all project identifiers in the system",
+  "Show me the names and sids of every project I have access to",
+  "Fetch a plain list of all project sids",
+  "I need the set of all project sids to feed into another process",
+  "Retrieve every project sid from the planner service",
+]
+
+[[method]]
+name    = "project_list_full"
+summary = "Return every `Project` **fully hydrated** (the whole object each)"
+purposes = [
+  "I want to export all projects with their complete configuration",
+  "Can I retrieve all projects with their data?",
+  "As an admin, I need to download all project objects in one go",
+  "Retrieve every project fully",
+  "As a cron job fetch full project records",
+]
+
+[[method]]
+name    = "project_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Check if project exists by SID",
+  "Before creating a new project, check if a project with the same name already exists",
+  "When I try to access a project by its sid, I get a 404, so I want to verify it exists first",
+  "Verify project sid before using it",
+  "In my integration test, I need to assert that a project exists after creation",
+]
+
+[[method]]
+name    = "project_find"
+summary = "Filter `Project` rows by field value"
+purposes = [
+  "Which projects are named Alpha?",
+  "I need projects whose name starts with Test",
+  "I need the IDs of projects whose names start with Test",
+  "Search for project with name starting with Beta",
+]
+
+[[method]]
+name    = "project_page"
+summary = "One WINDOW of `Project` SmartIDs"
+purposes = [
+  "Load the next 20 project sids after the initial batch for the admin panel",
+  "Can I page through the project list?",
+  "The admin panel only shows 10 projects per page, I need to paginate through them",
+  "When I scroll to the bottom of the project list, I want to load more project sids",
+  "In the admin panel load projects page by page",
+]
+
+[[method]]
+name    = "project_page_full"
+summary = "One WINDOW of `Project` rows, hydrated"
+purposes = [
+  "Load full project details for the first 20 projects",
+  "In a nightly job, fetch all full project objects in batches of 200",
+  "Give me the next 200 full project objects for the data sync",
+  "Retrieve project objects in batches of 100 for batch processing",
+  "In a cron job, get 100 complete project records each run",
+]
+
+[[method]]
+name    = "project_whoami"
+summary = "Returns caller's router-verified key and whether it is the local box"
+purposes = [
+  "Is this request originating from the project service box?",
+  "Show my router key in the project service",
+  "Find my project service key for authentication",
+  "Verify my caller status with the project service",
+  "Retrieve the project service identity for my microservice call",
+]
+
+[[method]]
+name    = "project_create"
+summary = "+ lead member, purpose, default board"
+purposes = [
+  "Create a new project called Alpha with lead John",
+  "How do I start a new project?",
+  "Start a new project called TeamWorks with me as lead",
+  "Spin up a project named Beta with default board",
+  "Initialize a project named ClientX from command line",
+]
+
+[[method]]
+name    = "project_remove"
+summary = "Deletes the project and every row in it"
+purposes = [
+  "Remove project 'Obsolete' and all its rows from the database",
+  "Remove project Epsilon and all its data permanently",
+  "Wipe project Delta from the database forever",
+  "From a cron job delete the stale project named Omega",
+]
+
+[[method]]
+name    = "project_clone"
+summary = "Duplicates a project and its items (or structure only when structure_only=true)"
+purposes = [
+  "Clone project Alpha as a new project Beta",
+  "What is the way to clone a project?",
+  "Make a template from an existing project",
+  "Duplicate project with only structure no data",
+  "As a developer copy the project skeleton for testing",
+]
+
+[[method]]
+name    = "project_export"
+summary = "Serializes the entire project and all its rows as a JSON snapshot"
+purposes = [
+  "Export project Gamma as JSON",
+  "Get the complete project data as a JSON string",
+  "Dump the project to JSON for migration",
+  "Serialize the project and its items to a JSON snapshot",
+  "Script: export project sid abc to JSON for backup",
+]
+
+[[method]]
+name    = "project_import"
+summary = "Creates a new project from a project_export JSON snapshot"
+purposes = [
+  "Import a project from a JSON file",
+  "Restore a project from a saved export snapshot",
+  "I have a project export and need to load it",
+  "Create project from exported snapshot named Epsilon",
+  "In migration tool import project data from export.json",
+]
+
+[[method]]
+name    = "project_code_next"
+summary = "M3, R14, D2, C88, T4"
+purposes = [
+  "Generate the next milestone code for project Alpha",
+  "Give me the next code for a requirement in project Eta",
+  "Assign a fresh code for a new deliverable in project Theta",
+  "Get a fresh number for a new measure in project Kappa",
+  "From CI pipeline fetch the next milestone code for project Kappa",
+]
+
+[[method]]
+name    = "purpose_review"
+summary = "Marks purpose as reviewed by the given members and logs a decision"
+purposes = [
+  "Log that we reviewed the purpose of project Lambda with the team",
+  "Find out when the purpose of project Eta was last reviewed",
+  "I want to log that we reviewed the project scope",
+  "Confirm that the purpose of project Gamma has been assessed by the stakeholders",
+  "Record an approval of the project scope after team validation",
+]
+
+[[method]]
+name    = "focus_open"
+summary = "Opens a new focus ranking session for the listed participants"
+purposes = [
+  "Open a focus session for project Gamma with these members",
+  "How to start a focus ranking session?",
+  "I require to initiate a prioritization session",
+  "Begin a ranking session for project Mu with selected participants",
+  "From the planning board create a focus session for project Delta",
+]
+
+[[method]]
+name    = "focus_rank"
+summary = "Records or updates one member's ballot in an open focus session"
+purposes = [
+  "Rank my items as now next later for session abc",
+  "Can I submit my ballot in the focus session?",
+  "Change my now next later list in session xyz",
+  "Update my vote in the open focus session",
+  "Submit my priority ranking for the current focus session",
+]
+
+[[method]]
+name    = "focus_close"
+summary = "Sets Project.focus"
+purposes = [
+  "Close the focus session and set the agreed ranking",
+  "How to finalize the focus decision?",
+  "Finalize the focus session with the agreed priorities",
+  "Set the project focus by closing the ranking session",
+  "After the vote close the session and record decision",
+]
+
+[[method]]
+name    = "export"
+summary = "Write every record of this domain's rootobjects to `<dir>/<Type>/<sid>.otoml` (OTOML, sid = file"
+purposes = [
+  "Write the whole project domain to OTOML files on disk",
+  "How to dump the entire project domain?",
+  "Dump all project data to disk as files",
+  "Store each project record as an OTOML file",
+  "Save a snapshot of every project record to a directory",
+]
+
+[[method]]
+name    = "seed"
+summary = "Load a corpus directory (`<dir>/<Type>/<sid>.otoml`) into this domain through the same write path as"
+purposes = [
+  "Load all project records from a corpus folder into the database",
+  "Upload project data from a corpus folder",
+  "Read project records from a corpus directory and write them into the store",
+  "Fill the project domain with records from a test corpus folder",
+]
+
+[[method]]
+name    = "apply"
+summary = "Converge this domain on the corpus at `<dir>/<Type>/<sid>.otoml`"
+purposes = [
+  "Sync the project database with the corpus directory",
+  "Make the project store consistent with the corpus files",
+  "Refresh the project store from the corpus",
+  "Update the project store to reflect the corpus files",
+  "Synchronize the project data with the corpus snapshot",
+]
+
+[[method]]
+name    = "plan"
+summary = "What `apply` WOULD do with the corpus at `<dir>`, without writing anything"
+purposes = [
+  "Simulate the apply operation on the project domain",
+  "List the operations that apply would perform on projects",
+  "Show the operations that the corpus apply would perform on projects",
+]

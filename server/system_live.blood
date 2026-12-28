@@ -1,0 +1,34 @@
+/// What the domain `system` does. This file is yours: `oschema` made it once, and never writes it again.
+namespace planner.system
+
+pub layer SystemApi.Live: SystemApi needs { sql.Db, store.Place, std.sys.Clock, rpcbin.Caller } {
+    fn system_health() -> str fails { rpcbin.Fault } { "ok" }
+    fn system_counts(project_sid: str) -> std.Vec<KindCount> fails { rpcbin.Fault } {
+        let projects: std.Vec<str> = if std.text.trim(project_sid).len() == 0 { store.sids<planner.project.Project>()? } else { [project_sid.clone()] }
+        let out: std.Vec<KindCount> = []
+        for p in projects {
+            let all = planner.load(p)?.counts()
+            for i in 0..all.len() {
+                let (kind, n) = all[i]
+                if out.len() <= i { out.push(KindCount { kind: kind.clone() }) }
+                out[i].count += n.to_u32()
+            }
+        }
+        out
+    }
+    fn system_reset() -> u32 fails { rpcbin.Fault } {
+        rpcbin.Caller.who().require_admin()?
+        let n: u64 = 0
+        for p in store.sids<planner.project.Project>()? { n += planner.remove_project(p)? }
+        n.to_u32()
+    }
+    fn system_demo_project() -> str fails { rpcbin.Fault } {
+        rpcbin.Caller.who().require_admin()?
+        planner.make_demo()?
+    }
+    fn system_mcp_info() -> McpInfo fails { rpcbin.Fault } { McpInfo { r#service: planner.CONTRACT, mcp_path: "/local/${planner.CONTRACT}/mcp", domains: ["board", "code", "money", "plan", "project", "report", "resource", "share", "system", "todo", "track", "work"] } }
+    fn system_whoami() -> Whoami fails { rpcbin.Fault } {
+        let who = rpcbin.Caller.who()
+        Whoami { key: if planner.person().len() > 0 { planner.person() } else { planner.peer() }, is_admin: who.box || who.admin }
+    }
+}

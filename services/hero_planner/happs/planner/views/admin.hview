@@ -1,0 +1,106 @@
+# Planner — Vault Admin & Health: identity, demo dataset, vault counts/reset, and MCP connections.
+view admin "Admin"
+
+import "widgets/planner_shell"
+
+use hero_planner.system
+use hero_planner.project
+
+state proj: string = "" route
+
+query health_q = hero_planner.system.system_health()
+query whoami_q = hero_planner.system.system_whoami()
+query mcp_q = hero_planner.system.system_mcp_info()
+query counts_q = hero_planner.system.system_counts(project_sid="")
+query projects_q = hero_planner.project.project_list_full()
+
+let pj_rows = projects_q.?value.orValue([])
+let demos = pj_rows.filter(p, p.name.startsWith("Maker Shop"))
+let is_admin = whoami_q.?value.?is_admin.orValue(false)
+let raw_key = whoami_q.?value.?key.orValue("")
+let key_label = raw_key == "" ? "the box itself (no key)" : (size(raw_key) > 16 ? (raw_key.substring(0, 6) + "…" + raw_key.substring(size(raw_key) - 6, size(raw_key))) : raw_key)
+let user_label = whoami_q.?value.?username.orValue("") != "" ? whoami_q.?value.?username.orValue("") : "—"
+let health_text = health_q.?value.orValue("")
+let mcp_path = mcp_q.?value.?mcp_path.orValue("")
+let mcp_domains = mcp_q.?value.?domains.orValue([])
+let count_rows = counts_q.?value.orValue([])
+
+action load_demo = call hero_planner.system.system_demo_project()
+    on ok
+        toast success "Maker Shop demo dataset loaded"
+        reload projects_q
+        reload counts_q
+        set proj = result
+    on err: toast danger err.message
+
+action reset_vault = call hero_planner.system.system_reset()
+    confirm {title="Delete every project in this vault?", effect="Deletes every project with all items, people, money, and boards in this vault. Other vaults are not touched. This cannot be undone.", verb="Delete all data"}
+    on ok
+        toast warning ("Deleted " + string(result) + " rows")
+        set proj = ""
+        reload projects_q
+        reload counts_q
+    on err: toast danger err.message
+
+PlannerShell page="admin" proj=proj projects=pj_rows.map(p, {sid=string(p.?sid.orValue("0000")), name=string(p.name)}) loaded=projects_q.?value.hasValue()
+    PageHead title="Admin" sub="Vault-level Planner health, identity, Maker Shop demo dataset, stored row counts, and MCP connection info."
+        Button "Refresh" size=sm
+            on click
+                reload health_q
+                reload whoami_q
+                reload mcp_q
+                reload counts_q
+                reload projects_q
+
+    LoadError of=health_q title="Could not reach hero_planner" method="hero_planner.system.system_health" retry=true
+        on retry: reload health_q
+
+    if projects_q.?value.hasValue() && size(pj_rows) == 0
+        Text "No projects in this vault yet." tone=mut size=14
+    Grid columns=2 gap=4
+        Card title="Who You Are"
+            Column gap=3
+                KeyValue items=[["Key", key_label], ["Sign-in name", user_label]]
+                Row gap=2 align=center
+                    Badge (is_admin ? "Admin" : "Not an admin") tone=(is_admin ? "success" : "neutral")
+                    if !is_admin
+                        Text "Only an admin can load demo data or reset the vault." size=14 tone=mut
+
+        Card title="Service & Connections"
+            Column gap=3
+                Row gap=2 align=center
+                    Text "Service health:" size=13 tone=mut
+                    Badge (health_text != "" ? health_text : "checking…") tone=(health_text == "ok" ? "success" : "warning")
+                KeyValue items=[["MCP endpoint", (mcp_path != "" ? mcp_path : "—")], ["Domains", (size(mcp_domains) > 0 ? mcp_domains.join(", ") : "—")]]
+
+        Card title="Demo Dataset"
+            Column gap=3
+                Text "Maker Shop is a worked example with every screen filled in: purpose, SWOT, milestones, requirements, deliverables, boards, people, money, and a focus session." size=14 tone=mut
+                if size(demos) > 0
+                    Row gap=2 wrap=true align=center
+                        Text "Loaded:" size=12 tone=mut
+                        for d in demos key string(d.?sid.orValue("0000")) max 20
+                            Button d.name size=sm
+                                on click: go main(pj=string(d.?sid.orValue("0000")))
+                Row gap=2
+                    Button (size(demos) == 0 ? "Load demo dataset" : "Load another copy") tone=primary size=sm disabled=(!is_admin || load_demo.running)
+                        on click: load_demo()
+
+        Card title="This Vault"
+            Column gap=3
+                Text ((projects_q.?value.hasValue() ? string(size(pj_rows)) + " project(s) in this vault. " : "") + "Resetting removes every project in this vault; other vaults are not touched.") size=14 tone=mut
+                Row gap=2
+                    Button "Delete all data" tone=danger size=sm disabled=(!is_admin || size(pj_rows) == 0 || reset_vault.running)
+                        on click: reset_vault()
+
+    Card title="Stored Row Counts"
+        LoadError of=counts_q title="Could not count the rows" method="hero_planner.system.system_counts" retry=true
+            on retry: reload counts_q
+        if counts_q.?value.hasValue()
+            Table count_rows as c key=c.kind density="compact" narrow=0 page_size=20
+                Col "Kind" by=c.kind
+                    Text c.kind mono=true
+                Col "Rows" by=c.count align=right width="100px"
+                    Text string(c.count) mono=true
+                empty
+                    EmptyState "No rows stored in this vault yet."

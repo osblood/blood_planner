@@ -1,0 +1,660 @@
+O:
+format  = "hero.intent/1"
+level   = "domain"
+module  = "hero_planner"
+domain  = "plan"
+summary = "The method chain of a project: SWOT, milestones, requirements, deliverables, their typed links and notes."
+source_hash = "sha256:8f5eb6d996f92e88bc048c9faa670d74413c53aff898cccf1e97813b6baa9655"
+
+purposes = [
+  "show me all milestones for project alpha",
+  "insert a new deliverable for the q3 release",
+  "link the requirement R5 to the deliverable D2",
+  "delete all notes older than last month",
+  "how many deliverables are still in progress?",
+  "can i see the full list of links from milestone M1?",
+  "which requirements are marked as met?",
+  "deliverable D3 is not showing up in the list",
+  "I can't find the link between the swot and the milestone",
+  "milestone M2 seems to be missing from the plan",
+  "fetch the deliverable D4 details",
+  "we have to update the title of requirement R2",
+  "Where can I find the list of deliverables promised for this project?",
+  "view the progress of our milestones",
+  "list all plan items for project X",
+  "Export the plan to a spreadsheet",
+  "get the swot item S1 for the hero_planner project",
+  "find milestones due before 2025-06-01",
+  "the budget for milestone M1 is missing from the plan",
+  "apply the plan seed data from the backup folder",
+]
+
+[[method]]
+name    = "deliverable_get"
+summary = "Load a single `Deliverable` by SmartID"
+purposes = [
+  "retrieve deliverable D1",
+  "what is the title of deliverable D2?",
+  "deliverable D3 won't load in the UI",
+  "I need to see the full details of deliverable D4",
+  "Pull up deliverable D9 in full",
+]
+
+[[method]]
+name    = "deliverable_set"
+summary = "Create or update a `Deliverable` (upsert)"
+purposes = [
+  "can you update the description of deliverable D5?",
+  "the deliverable D6 is missing its version number",
+  "Set the version of deliverable D9 to 2.0",
+  "Please update the title and owner of deliverable D10",
+]
+
+[[method]]
+name    = "deliverable_delete"
+summary = "Delete a `Deliverable` by SmartID"
+purposes = [
+  "remove deliverable D10",
+  "can you delete deliverable D11?",
+  "deliverable D12 is obsolete and needs to go",
+  "we need to erase deliverable D13",
+  "delete deliverable with sid 'del-001'",
+]
+
+[[method]]
+name    = "deliverable_list"
+summary = "Return an **array of strings, each a `Deliverable` SmartID (sid)**"
+purposes = [
+  "list all deliverable IDs in the project",
+  "how many deliverable sids are there?",
+  "we want to see all deliverable identifiers to iterate",
+  "What are the deliverable sids for project P1?",
+]
+
+[[method]]
+name    = "deliverable_list_full"
+summary = "Return every `Deliverable` **fully hydrated** (the whole object each)"
+purposes = [
+  "Could you provide all deliverable objects with full fields",
+  "can I get the full list of deliverables with their data?",
+  "the full deliverable objects are not showing",
+  "I need the complete deliverable records for a report",
+  "We require the entire deliverable records for archiving",
+]
+
+[[method]]
+name    = "deliverable_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "verify deliverable D20 exists",
+  "Confirm deliverable D25 exists",
+  "Is deliverable D26 recorded in the store",
+  "I must verify that deliverable D23 is still present",
+  "Test deliverable D27 presence before proceeding",
+]
+
+[[method]]
+name    = "deliverable_find"
+summary = "Filter `Deliverable` rows by field value"
+purposes = [
+  "Search for deliverables with kind service",
+  "can I search for deliverables that are in progress?",
+  "locate deliverables owned by member M1",
+  "get all deliverables with kind 'document' for project P2",
+]
+
+[[method]]
+name    = "deliverable_page"
+summary = "One WINDOW of `Deliverable` SmartIDs"
+purposes = [
+  "Give me deliverable sids from offset 150",
+  "which offset should I use for the next 100 deliverable sids?",
+  "Fetch deliverable sids sorted by due date",
+  "Start pulling deliverable sids from the beginning",
+]
+
+[[method]]
+name    = "deliverable_page_full"
+summary = "One WINDOW of `Deliverable` rows, hydrated"
+purposes = [
+  "Get a chunk of deliverable rows with all fields",
+  "which page parameter do I use for 50 deliverable records?",
+  "Why does the deliverable page skip rows when I page through",
+  "Return 30 deliverable records with every attribute",
+  "Could you retrieve 20 deliverable rows from page 4",
+]
+
+[[method]]
+name    = "link_get"
+summary = "Load a single `Link` by SmartID"
+purposes = [
+  "retrieve link L1",
+  "what relation type does link L2 have?",
+  "link L3 returns null when fetched",
+  "I must view the link L4 details",
+  "get link with sid 'link-001'",
+]
+
+[[method]]
+name    = "link_set"
+summary = "Create or update a `Link` (upsert)"
+purposes = [
+  "establish a link between R1 and D2",
+  "is it possible to update the relation of link L5?",
+  "the link L6 is missing its target",
+  "my objective is to change the source of link L7",
+]
+
+[[method]]
+name    = "link_delete"
+summary = "Delete a `Link` by SmartID"
+purposes = [
+  "remove link L10",
+  "could you delete link L11?",
+  "link L12 is no longer needed",
+  "Erase the link between R2 and D4",
+  "delete link with sid 'link-002'",
+]
+
+[[method]]
+name    = "link_list"
+summary = "Return an **array of strings, each a `Link` SmartID (sid)**"
+purposes = [
+  "Give me every link sid in the project",
+  "Provide the array of all link sids",
+  "Show me all link sids across all projects",
+  "My goal is to view all link sids",
+  "Retrieve every link sid for project P1",
+]
+
+[[method]]
+name    = "link_list_full"
+summary = "Return every `Link` **fully hydrated** (the whole object each)"
+purposes = [
+  "fetch all link objects with full data",
+  "which command returns all link objects?",
+  "the full link objects are missing",
+  "Load all link rows with complete fields",
+  "get hydrated link rows for all links",
+]
+
+[[method]]
+name    = "link_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "verify link L20 exists",
+  "Check if a link from D5 to R3 exists",
+  "the link L22 is not found in the database",
+  "Test link L25 existence",
+  "Is link L26 present in the system",
+]
+
+[[method]]
+name    = "link_find"
+summary = "Filter `Link` rows by field value"
+purposes = [
+  "I need to find links by target sid 'T1'",
+  "what parameter filters links by relation 'proves'?",
+  "The link query for relation about returned no results",
+  "locate links pointing to D1",
+]
+
+[[method]]
+name    = "link_page"
+summary = "One WINDOW of `Link` SmartIDs"
+purposes = [
+  "Can you page through link sids from offset 10",
+  "what offset should I use for the next 50 link sids?",
+]
+
+[[method]]
+name    = "link_page_full"
+summary = "One WINDOW of `Link` rows, hydrated"
+purposes = [
+  "load a window of link rows",
+  "how can I fetch 30 link rows?",
+  "need a window of 50 link rows with all fields",
+  "fetch link rows for page 2 with limit 25",
+]
+
+[[method]]
+name    = "milestone_get"
+summary = "Load a single `Milestone` by SmartID"
+purposes = [
+  "retrieve milestone M1",
+  "Show me the target date of milestone M5",
+  "milestone M3 fails to load",
+  "the objective is to view milestone M4 details",
+  "get milestone with sid 'ms-123'",
+]
+
+[[method]]
+name    = "milestone_set"
+summary = "Create or update a `Milestone` (upsert)"
+purposes = [
+  "Insert a milestone called Code Freeze",
+  "Change the description of milestone M7",
+  "the milestone M6 is missing its owner",
+  "Set milestone M8 kind to deadline",
+  "Update the state of milestone M9 to done",
+]
+
+[[method]]
+name    = "milestone_delete"
+summary = "Delete a `Milestone` by SmartID"
+purposes = [
+  "remove milestone M10",
+  "would you delete milestone M11?",
+  "milestone M12 is no longer needed",
+  "the need is to remove milestone M13",
+  "delete milestone with sid 'ms-002'",
+]
+
+[[method]]
+name    = "milestone_list"
+summary = "Return an **array of strings, each a `Milestone` SmartID (sid)**"
+purposes = [
+  "list all milestone IDs in the project",
+  "how many milestones are there?",
+  "The milestone list for project X shows nothing after I added a milestone",
+  "View all milestone IDs",
+  "The milestone list says there are 5 milestones but I only see 4",
+]
+
+[[method]]
+name    = "milestone_list_full"
+summary = "Return every `Milestone` **fully hydrated** (the whole object each)"
+purposes = [
+  "fetch all milestone objects with full data",
+  "which call returns all milestone objects?",
+  "the full milestone objects are missing",
+  "need complete milestone data for a status report",
+  "get hydrated milestone rows for all milestones",
+]
+
+[[method]]
+name    = "milestone_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "check if milestone M20 exists",
+  "does milestone M21 exist?",
+  "the milestone M22 seems to be missing from the database",
+  "Verify milestone M24 exists",
+  "test if milestone sid 'ms-001' exists",
+]
+
+[[method]]
+name    = "milestone_find"
+summary = "Filter `Milestone` rows by field value"
+purposes = [
+  "show me milestones due this month",
+  "which milestones are overdue?",
+  "Find milestones with kind launch",
+  "need a list of all milestones assigned to me",
+  "Search for milestones by project and kind",
+]
+
+[[method]]
+name    = "milestone_page"
+summary = "One WINDOW of `Milestone` SmartIDs"
+purposes = [
+  "page through milestones for project X",
+  "what's the next page of milestones?",
+  "only got 20 milestones, where are the rest?",
+  "I want to browse milestones in batches of 50",
+  "get milestones page with offset 100 and limit 50",
+]
+
+[[method]]
+name    = "milestone_page_full"
+summary = "One WINDOW of `Milestone` rows, hydrated"
+purposes = [
+  "read the full milestone details",
+  "can you display the actual milestone data instead of just IDs?",
+  "the milestone list shows only IDs, I need the full objects",
+  "I want to load all milestone fields for the current page",
+  "Obtain a window of milestone rows with all data",
+]
+
+[[method]]
+name    = "note_get"
+summary = "Load a single `Note` by SmartID"
+purposes = [
+  "show me note with sid 'note123'",
+  "what does note 'note123' say?",
+  "I need the body of note N5",
+  "Display the body of note N3",
+  "Load note with identifier note789",
+]
+
+[[method]]
+name    = "note_set"
+summary = "Create or update a `Note` (upsert)"
+purposes = [
+  "Add a note to deliverable D2",
+  "Change the text of note N4",
+  "I tried to save a note on deliverable D2 but it didn't work",
+  "Create a note for requirement R3",
+  "Update the note on deliverable D6 with new text",
+]
+
+[[method]]
+name    = "note_delete"
+summary = "Delete a `Note` by SmartID"
+purposes = [
+  "delete note 'note123'",
+  "can I remove a note?",
+  "that note is wrong, it needs to go",
+  "I need to erase that note",
+  "remove note 'abc' from the system",
+]
+
+[[method]]
+name    = "note_list"
+summary = "Return an **array of strings, each a `Note` SmartID (sid)**"
+purposes = [
+  "Collect all note IDs for a report",
+  "I need all note sids to update my local cache",
+  "View every note identifier in the system",
+]
+
+[[method]]
+name    = "note_list_full"
+summary = "Return every `Note` **fully hydrated** (the whole object each)"
+purposes = [
+  "I need the complete content of all notes for analysis",
+  "Get the full content of every note for backup",
+  "I received only note sids, but I need the full note objects",
+  "Retrieve the complete note records for the whole system",
+]
+
+[[method]]
+name    = "note_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "check if note 'note123' exists",
+  "does note 'note123' still exist?",
+  "could not find note 'note123' in the system",
+  "verify that the note still exists",
+  "Confirm that note 'abc' exists",
+]
+
+[[method]]
+name    = "note_find"
+summary = "Filter `Note` rows by field value"
+purposes = [
+  "Find all notes that talk about the requirement R5",
+  "List the notes that are associated with deliverable D2",
+  "can't find notes for the requirement",
+  "I need to find notes related to project P1",
+  "Show me notes that are about the deliverable with code D3",
+]
+
+[[method]]
+name    = "note_page"
+summary = "One WINDOW of `Note` SmartIDs"
+purposes = [
+  "page through notes for milestone 'm1'",
+  "Why does the note page return only 10 items when I set limit to 50",
+  "Read notes with a page size of 100",
+  "Start reading notes from position 50 with 25 per page",
+]
+
+[[method]]
+name    = "note_page_full"
+summary = "One WINDOW of `Note` rows, hydrated"
+purposes = [
+  "read the entire note details",
+  "can you display the actual note content?",
+  "Load the full note records for the current page",
+  "I need the full note objects for the current page",
+  "Retrieve the full note content for the first 200 notes in the system",
+]
+
+[[method]]
+name    = "requirement_get"
+summary = "Load a single `Requirement` by SmartID"
+purposes = [
+  "show me requirement 'req001'",
+  "what does requirement 'req001' say?",
+  "can't see the requirement I created",
+  "Open requirement 'req003' to see its full info",
+  "get requirement 'abc-def-ghi'",
+]
+
+[[method]]
+name    = "requirement_set"
+summary = "Create or update a `Requirement` (upsert)"
+purposes = [
+  "Add a new requirement for the launch milestone",
+  "Create a new requirement for the security audit",
+  "Set a requirement with title 'fast response' in the current project",
+]
+
+[[method]]
+name    = "requirement_delete"
+summary = "Delete a `Requirement` by SmartID"
+purposes = [
+  "delete requirement 'req001'",
+  "can I remove a requirement?",
+  "that requirement is no longer needed",
+  "I need to erase that requirement",
+  "remove requirement 'abc' from the project",
+]
+
+[[method]]
+name    = "requirement_list"
+summary = "Return an **array of strings, each a `Requirement` SmartID (sid)**"
+purposes = [
+  "list all requirements in the project",
+  "how many requirements are there?",
+  "don't see any requirements",
+  "need a list of requirement IDs",
+  "Enumerate all requirement identifiers for the alpha project",
+]
+
+[[method]]
+name    = "requirement_list_full"
+summary = "Return every `Requirement` **fully hydrated** (the whole object each)"
+purposes = [
+  "show me all requirements with full details",
+  "I need the complete requirement records for all requirements",
+  "only got requirement IDs, I need the full content",
+  "I need all requirement objects for project proj001",
+]
+
+[[method]]
+name    = "requirement_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "check if requirement 'req001' exists",
+  "does requirement 'req001' still exist?",
+  "tried to get requirement 'req001' but it returned empty",
+  "need to verify the requirement is still there",
+  "Is requirement 'req003' still in the system?",
+]
+
+[[method]]
+name    = "requirement_find"
+summary = "Filter `Requirement` rows by field value"
+purposes = [
+  "find requirements by priority 'must'",
+  "which requirements are due this week?",
+  "Locate requirements that are marked as 'must have'",
+  "need all requirements with state 'open'",
+  "Find requirements of kind 'quality' in the current project",
+]
+
+[[method]]
+name    = "requirement_page"
+summary = "One WINDOW of `Requirement` SmartIDs"
+purposes = [
+  "I need to browse requirements for project proj001 in pages",
+  "I want to view requirements in chunks of 100",
+  "Show me the total count of requirements before paging",
+]
+
+[[method]]
+name    = "requirement_page_full"
+summary = "One WINDOW of `Requirement` rows, hydrated"
+purposes = [
+  "read the whole requirement details",
+  "is there a way to see the actual requirement content?",
+  "I need the full requirement objects for the current page",
+  "Fetch the complete requirement records for this page",
+]
+
+[[method]]
+name    = "swot_get"
+summary = "Load a single `Swot` by SmartID"
+purposes = [
+  "show me swot 'swot001'",
+  "what does swot 'swot001' say?",
+  "can't see the swot entry I added",
+  "I need the full SWOT data for S1",
+  "get swot 'abc-def-ghi'",
+]
+
+[[method]]
+name    = "swot_set"
+summary = "Create or update a `Swot` (upsert)"
+purposes = [
+  "Update the owner of SWOT item O2",
+  "may I update a swot's impact score?",
+  "I tried to update the SWOT entry S2 but it didn't persist",
+  "I want to add a new weakness to the swot",
+  "I want to create a new strength entry with title 'team expertise'",
+]
+
+[[method]]
+name    = "swot_delete"
+summary = "Delete a `Swot` by SmartID"
+purposes = [
+  "delete swot 'swot001'",
+  "can I remove a swot entry?",
+  "Erase the SWOT item W2",
+  "I need to erase that swot entry",
+  "remove swot 'abc' from the project",
+]
+
+[[method]]
+name    = "swot_list"
+summary = "Return an **array of strings, each a `Swot` SmartID (sid)**"
+purposes = [
+  "Show all SWOT entries for my project",
+  "What are all the SWOT items we have?",
+  "I can't see any SWOT items listed",
+  "Get a complete list of every SWOT item",
+  "List every SWOT identifier in the project",
+]
+
+[[method]]
+name    = "swot_list_full"
+summary = "Return every `Swot` **fully hydrated** (the whole object each)"
+purposes = [
+  "Give me the full details of every SWOT item",
+  "Can I see the complete SWOT data including descriptions?",
+  "Read the complete SWOT records with all fields",
+  "Grab the full SWOT objects for the entire project",
+  "Retrieve every SWOT row for project X",
+]
+
+[[method]]
+name    = "swot_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Check if SWOT item S1 exists",
+  "Is there a SWOT with the code S2?",
+  "Verify that SWOT item O1 is still present",
+  "Confirm that SWOT T4 is still in the system",
+  "Does SWOT item S4 exist?",
+]
+
+[[method]]
+name    = "swot_find"
+summary = "Filter `Swot` rows by field value"
+purposes = [
+  "Find all SWOT items with state 'open'",
+  "I need to locate the SWOT items that are handled",
+  "Get SWOT items where kind is opportunity",
+]
+
+[[method]]
+name    = "swot_page"
+summary = "One WINDOW of `Swot` SmartIDs"
+purposes = [
+  "Browse SWOT items with kind threat in pages of 30",
+  "Page through SWOT items in smaller chunks",
+  "I want to go through SWOT items in chunks of 50",
+  "Get the third chunk of SWOT items with 50 per chunk",
+]
+
+[[method]]
+name    = "swot_page_full"
+summary = "One WINDOW of `Swot` rows, hydrated"
+purposes = [
+  "Obtain the full SWOT data for page one",
+  "What are the next 10 SWOT items with full data?",
+  "I only have partial SWOT data, need the full page",
+  "Browse SWOT items with complete information",
+  "Load page 2 of SWOT objects from project ABC",
+]
+
+[[method]]
+name    = "link_add"
+summary = "Idempotent: the same link twice returns the first"
+purposes = [
+  "Connect the SWOT item S1 with requirement R2",
+  "Create a link between milestone M3 and deliverable D4",
+  "Add a 'needs' link from requirement R6 to deliverable D8",
+  "Create a typed link from SWOT item T2 to requirement R3",
+  "Add a 'proves' link from deliverable D7 to requirement R8",
+]
+
+[[method]]
+name    = "item_remove"
+summary = "Deletes any item with its links, notes, bookings, code links"
+purposes = [
+  "Remove a requirement and all its associated links and notes",
+  "Delete a note and all its associated links",
+  "Trash a deliverable and every note and link pointing to it",
+  "Remove link L8 and any notes attached to it",
+  "Purge the deliverable along with its notes and links",
+]
+
+[[method]]
+name    = "export"
+summary = "Write every record of this domain's rootobjects to `<dir>/<Type>/<sid>.otoml` (OTOML, sid = file"
+purposes = [
+  "Back up the plan domain as OTOML files for migration",
+  "Can I dump the entire plan domain to disk?",
+  "Create a backup of the plan domain for disaster recovery",
+  "Store the project plan as OTOML files for version control",
+  "Dump the entire plan domain to a directory with one file per record",
+]
+
+[[method]]
+name    = "seed"
+summary = "Load a corpus directory (`<dir>/<Type>/<sid>.otoml`) into this domain through the same write path as"
+purposes = [
+  "How do I reload the plan data from the OTOML files in a corpus directory?",
+  "Populate the plan store with the records from the OTOML files",
+]
+
+[[method]]
+name    = "apply"
+summary = "Converge this domain on the corpus at `<dir>/<Type>/<sid>.otoml`"
+purposes = [
+  "Align the plan store with the seed corpus",
+  "Our plan store is missing updates from the corpus",
+  "Match the plan store to the seed corpus",
+  "Refresh the plan store with the corpus at /data/plan-corpus",
+]
+
+[[method]]
+name    = "plan"
+summary = "What `apply` WOULD do with the corpus at `<dir>`, without writing anything"
+purposes = [
+  "How do I see the diff between the current store and the corpus",
+  "List the records that will be updated by apply",
+]

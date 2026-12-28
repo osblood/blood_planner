@@ -1,0 +1,776 @@
+O:
+format  = "hero.intent/1"
+level   = "domain"
+module  = "hero_planner"
+domain  = "share"
+summary = "Sharing a project with people on other Heroes: invites, copies, and the messages between them."
+source_hash = "sha256:a28f7383e67af3c5925cc67be3fabe4269d4990a2b854fb26c5c33d186d69bef"
+
+purposes = [
+  "Resend a share invite that was not delivered",
+  "Accept the invitation to join a shared project",
+  "Leave a project that was shared with me",
+  "Remove a member from my shared project",
+  "How do I see all projects shared with me",
+  "The owner refused my pending change to the shared project",
+  "I have a pending change that is stuck in sending",
+  "The service message for my change was not accepted by the owner",
+  "A message arrived saying the shared project update failed",
+  "Delete a milestone from the plan",
+  "Keep my local copy of a shared project in sync",
+  "Reschedule a task in the project plan",
+  "Can you explain how to share my project with someone on another Hero",
+  "What does it mean when a shared project is behind",
+  "Test restoring share records from a backup",
+  "My service messages for the shared project are not being processed",
+  "Change the priority of a task",
+  "I want to expel a person from the shared project",
+  "Restore share records from a backup directory",
+  "Copy the entire project plan to a new project",
+]
+
+[[method]]
+name    = "pending_change_get"
+summary = "Load a single `PendingChange` by SmartID"
+purposes = [
+  "Show me the details of the pending change with id abc",
+  "What is the status of my pending change for the deliverable",
+  "Which table does a pending change modify?",
+  "I need to read the fields of a pending change I sent earlier",
+  "Get a pending change using its unique identifier",
+]
+
+[[method]]
+name    = "pending_change_set"
+summary = "Create or update a `PendingChange` (upsert)"
+purposes = [
+  "Create a new pending change record for the edited requirement",
+  "Can I update the fields of an existing pending change",
+  "Save a pending change for the project name update",
+  "I need to save a pending change for the removed board card",
+  "Record a pending change for the edited card",
+]
+
+[[method]]
+name    = "pending_change_delete"
+summary = "Delete a `PendingChange` by SmartID"
+purposes = [
+  "Delete the pending change with sid abc",
+  "How do I remove a pending change that was already delivered",
+  "Clean up the pending change for the removed requirement",
+  "I want to clear a failed pending change from the record",
+  "Erase a pending change by its unique id",
+]
+
+[[method]]
+name    = "pending_change_list"
+summary = "Return an **array of strings, each a `PendingChange` SmartID (sid)**"
+purposes = [
+  "List all pending changes I have sent",
+  "Can I get a list of all pending change sids",
+  "No pending changes appear when I try to list them",
+  "I need an overview of all pending changes to see which are stuck",
+  "Return the sids of all pending changes for my project",
+]
+
+[[method]]
+name    = "pending_change_list_full"
+summary = "Return every `PendingChange` **fully hydrated** (the whole object each)"
+purposes = [
+  "Show me the full objects of all pending changes",
+  "How do I get the complete data for every pending change",
+  "Give me every pending change with all its fields",
+  "I want to examine every pending change's fields in one go",
+  "Fetch all pending change rows for the project Alpha",
+]
+
+[[method]]
+name    = "pending_change_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Check if a pending change with sid abc exists",
+  "Can you tell me if a pending change exists for this project?",
+  "The check for a pending change returned an unexpected error",
+  "I want to verify that a pending change record is present before using it",
+  "Is there a pending change with a specific id",
+]
+
+[[method]]
+name    = "pending_change_find"
+summary = "Filter `PendingChange` rows by field value"
+purposes = [
+  "Find all pending changes for project my-project",
+  "How do I find pending changes for a specific project",
+  "I cannot find the pending change I just saved",
+  "List all pending changes on the deliverables table",
+  "Search for pending changes with state sending in project xyz",
+]
+
+[[method]]
+name    = "pending_change_page"
+summary = "One WINDOW of `PendingChange` SmartIDs"
+purposes = [
+  "Give me the next batch of pending change sids after offset 50",
+  "How do I page through pending changes with a filter",
+  "Listing all pending changes returns too many I need pagination",
+  "I want to browse pending changes in chunks of 100",
+  "Load the next 30 pending change sids from offset 150",
+]
+
+[[method]]
+name    = "pending_change_page_full"
+summary = "One WINDOW of `PendingChange` rows, hydrated"
+purposes = [
+  "Return a page of pending change objects for project beta",
+  "Can I get the full pending change data paginated",
+  "Give me a page of full pending change records",
+  "I need to retrieve a filtered window of pending changes with all fields",
+  "Get 20 pending change records for project gamma starting from record 60",
+]
+
+[[method]]
+name    = "share_get"
+summary = "Load a single `Share` by SmartID"
+purposes = [
+  "Show me the share record for project my-project",
+  "What is the current sequence number of the share for this project",
+  "The share record for my project is missing from the database",
+  "Look up the share details for project alpha",
+  "I want to retrieve the share for a specific project",
+]
+
+[[method]]
+name    = "share_set"
+summary = "Create or update a `Share` (upsert)"
+purposes = [
+  "Create a share record for the project I just finished setting up",
+  "How do I update the share record after inviting someone",
+  "The share record is not being updated when I add a member",
+  "Update the share record with the latest sequence number",
+  "Set the share record for project gamma",
+]
+
+[[method]]
+name    = "share_delete"
+summary = "Delete a `Share` by SmartID"
+purposes = [
+  "Delete the share record for the project that was removed",
+  "Can I remove a share entry entirely",
+  "The share for an old project still exists even after deleting the project",
+  "I want to clean up the share record when stopping sharing",
+  "Erase the share for a project that is no longer shared",
+]
+
+[[method]]
+name    = "share_list"
+summary = "Return an **array of strings, each a `Share` SmartID (sid)**"
+purposes = [
+  "List all share sids for projects I own",
+  "How do I get a list of all shared projects",
+  "No share sids are returned when I list them",
+  "Give me the sids of every share in the system",
+  "Return the sids of all shares for the current user",
+]
+
+[[method]]
+name    = "share_list_full"
+summary = "Return every `Share` **fully hydrated** (the whole object each)"
+purposes = [
+  "Show me all share objects with full details",
+  "Can I get the complete share data for every project",
+  "Fetch every share record with all columns",
+  "I want to inspect all share records at once",
+  "Retrieve every share record in the system",
+]
+
+[[method]]
+name    = "share_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Check if a share record exists for project foo",
+  "Is there a share for the project with sid bar",
+  "The share existence check returned false unexpectedly",
+  "I want to verify that a share is already created before adding invites",
+  "Does a share for a specific project exist",
+]
+
+[[method]]
+name    = "share_find"
+summary = "Filter `Share` rows by field value"
+purposes = [
+  "Find all shares for projects that have a specific owner",
+  "How can I find shares for a particular project",
+  "The search for my project's share returned no results",
+  "I need to locate shares that belong to a specific owner",
+  "Search for shares that belong to a project with id 123",
+]
+
+[[method]]
+name    = "share_page"
+summary = "One WINDOW of `Share` SmartIDs"
+purposes = [
+  "List the first batch of share identifiers",
+  "Page through the share list in smaller chunks",
+  "Load share identifiers in chunks of 50",
+  "Retrieve share identifiers from offset 100",
+]
+
+[[method]]
+name    = "share_page_full"
+summary = "One WINDOW of `Share` rows, hydrated"
+purposes = [
+  "Display a page of full share objects",
+  "I need a paginated list of complete share objects",
+  "Fetch a page of full share objects for the project",
+  "Apply a filter and return a page of full share objects",
+  "Filter share objects for my own projects and return a page",
+]
+
+[[method]]
+name    = "share_change_get"
+summary = "Load a single `ShareChange` by SmartID"
+purposes = [
+  "Load a share change by its sequence number",
+  "What is the operation recorded in this share change",
+  "The share change for seq 5 is missing from the log",
+  "I need to examine a specific change in the share history",
+  "Get the share change with sid chg123",
+]
+
+[[method]]
+name    = "share_change_set"
+summary = "Create or update a `ShareChange` (upsert)"
+purposes = [
+  "Record a new share change for the updated milestone",
+  "How do I add an entry to the share change log",
+  "The share change is not being persisted after the update",
+  "I want to store a change event for the removed member",
+  "Upsert a share change with op delete for table members",
+]
+
+[[method]]
+name    = "share_change_delete"
+summary = "Delete a `ShareChange` by SmartID"
+purposes = [
+  "Delete the share change entry with sid old",
+  "Can I remove a share change from the log",
+  "An old share change is cluttering the log and should be removed",
+  "I need to clean up share changes older than a month",
+  "Remove the share change with seq 10 for project proj",
+]
+
+[[method]]
+name    = "share_change_list"
+summary = "Return an **array of strings, each a `ShareChange` SmartID (sid)**"
+purposes = [
+  "List all share change sids for project proj",
+  "How do I get the list of change log entries",
+  "No share changes appear when I list them for the project",
+  "I need an index of all changes in the share log",
+  "Return the sids of all share changes for a given project",
+]
+
+[[method]]
+name    = "share_change_list_full"
+summary = "Return every `ShareChange` **fully hydrated** (the whole object each)"
+purposes = [
+  "Show me all share change objects for the project",
+  "Give me every share change record with all its fields",
+  "Fetch all share change objects",
+  "I want to inspect every change in the share history",
+  "Fetch all share change rows for the current project",
+]
+
+[[method]]
+name    = "share_change_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Confirm presence of share change sid chg1",
+  "Is there a share change recorded for the deleted card",
+  "The share change load failed because it may not exist",
+  "Does a share change for sequence 10 exist in the log",
+  "Is there a share change for the deleted row",
+]
+
+[[method]]
+name    = "share_change_find"
+summary = "Filter `ShareChange` rows by field value"
+purposes = [
+  "Find all share changes that affected the deliverables table",
+  "Locate share changes by member sid",
+  "I need to find share changes from yesterday on the requirements table",
+  "List all share changes that are delete operations on the cards table",
+  "Filter share changes by a specific identifier",
+]
+
+[[method]]
+name    = "share_change_page"
+summary = "One WINDOW of `ShareChange` SmartIDs"
+purposes = [
+  "Show me the changes made to the cost centers table",
+  "Browse through the share change log for the project",
+]
+
+[[method]]
+name    = "share_change_page_full"
+summary = "One WINDOW of `ShareChange` rows, hydrated"
+purposes = [
+  "give me the complete change records for the first page of the resources table",
+  "Display full objects for the first page of share changes",
+  "Hydrate the share change page with full data",
+  "scroll through the full change history of the boards table page by page",
+  "In my code, load a page of 40 complete share changes",
+]
+
+[[method]]
+name    = "share_held_get"
+summary = "Load a single `ShareHeld` by SmartID"
+purposes = [
+  "show me the content of the message that arrived before its turn for project alpha",
+  "what is the body of the held message for project P from sender S?",
+  "What is the content of the held message for project P from sender S",
+  "Get the full body of the held message for debugging",
+  "Fetch the held message content by its ID",
+]
+
+[[method]]
+name    = "share_held_set"
+summary = "Create or update a `ShareHeld` (upsert)"
+purposes = [
+  "Create a new held message for project P",
+  "Is it possible to manually create a held message?",
+  "the system is not accepting my message, I'll hold it",
+  "save this message as held until it can be processed",
+  "store an incoming message as held because the sequence number is too high",
+]
+
+[[method]]
+name    = "share_held_delete"
+summary = "Delete a `ShareHeld` by SmartID"
+purposes = [
+  "remove held message with sid held123",
+  "What is the way to clear a held message that is no longer needed?",
+  "I have too many held messages, some are obsolete",
+  "clean up old held messages",
+  "delete held message for project P with number 3",
+]
+
+[[method]]
+name    = "share_held_list"
+summary = "Return an **array of strings, each a `ShareHeld` SmartID (sid)**"
+purposes = [
+  "Enumerate the sids of all held messages",
+  "I don't see any held messages but I expected some",
+  "Display the sids of all held messages",
+  "Why is the held message list empty",
+]
+
+[[method]]
+name    = "share_held_list_full"
+summary = "Return every `ShareHeld` **fully hydrated** (the whole object each)"
+purposes = [
+  "dump every held message with its full payload for analysis",
+  "Show every held message with all its fields",
+  "Fetch the complete held messages with all data",
+  "Dump all held messages with their full content",
+  "Obtain every held message with all its details",
+]
+
+[[method]]
+name    = "share_held_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "check if held message sid held456 exists",
+  "does a held message with id xyz still exist?",
+  "I tried to access a held message but it might have been deleted",
+  "verify that a held message is still stored",
+  "test existence of held message for project P number 2",
+]
+
+[[method]]
+name    = "share_held_find"
+summary = "Filter `ShareHeld` rows by field value"
+purposes = [
+  "find held messages for project sid proj1",
+  "search for held messages that came from the owner of project beta",
+  "Locate held messages for project alpha from user beta",
+]
+
+[[method]]
+name    = "share_held_page"
+summary = "One WINDOW of `ShareHeld` SmartIDs"
+purposes = [
+  "page through held messages showing 10 at a time",
+  "how many held messages are there in total?",
+  "Browse held messages in small windows",
+  "browse held messages in groups of 20",
+  "request page of held messages with offset 20 limit 10",
+]
+
+[[method]]
+name    = "share_held_page_full"
+summary = "One WINDOW of `ShareHeld` rows, hydrated"
+purposes = [
+  "show me the first page of held messages with all fields filled in",
+  "List the first 5 held messages with all fields",
+  "Show the full held messages page by page",
+  "Retrieve held messages with complete body 30 at a time",
+  "In automation, load 15 full held messages for project gamma",
+]
+
+[[method]]
+name    = "share_refusal_get"
+summary = "Load a single `ShareRefusal` by SmartID"
+purposes = [
+  "open refusal record with sid ref123",
+  "what is the reason for the refusal on project P?",
+  "Show the refusal reason for the cost center table",
+  "retrieve the full refusal details",
+  "from the audit trail, open the refusal record for the card that was declined",
+]
+
+[[method]]
+name    = "share_refusal_set"
+summary = "Create or update a `ShareRefusal` (upsert)"
+purposes = [
+  "Log a new refusal for project P",
+  "can I record a refusal manually?",
+  "record a refusal because the owner said the change conflicts with another",
+  "save this refusal so I can review later",
+  "Persist a refusal for an undelivered change",
+]
+
+[[method]]
+name    = "share_refusal_delete"
+summary = "Delete a `ShareRefusal` by SmartID"
+purposes = [
+  "remove refusal with sid ref456",
+  "Is there a method to delete a refusal that is no longer relevant?",
+  "I have old refusals cluttering the list",
+  "clear out outdated refusals",
+  "delete refusal for project P with local sid abc",
+]
+
+[[method]]
+name    = "share_refusal_list"
+summary = "Return an **array of strings, each a `ShareRefusal` SmartID (sid)**"
+purposes = [
+  "list all refusal IDs for project P",
+  "give me all refusal IDs for the shared project delta",
+  "I expected to see some refusals but none are listed",
+  "Why are there no refusals listed",
+]
+
+[[method]]
+name    = "share_refusal_list_full"
+summary = "Return every `ShareRefusal` **fully hydrated** (the whole object each)"
+purposes = [
+  "Display all refusal records with complete information",
+  "Show me all refusals with reasons",
+  "I need the full refusal records including reasons for each",
+  "load every refusal completely",
+  "retrieve all refusal objects with their complete data for the project epsilon",
+]
+
+[[method]]
+name    = "share_refusal_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Is the refusal for my change still in the system",
+  "Check if refusal ref789 exists",
+  "I attempted to view a refusal but it may be deleted",
+  "Confirm that a refusal is still present",
+  "Verify refusal existence for project P number 5",
+]
+
+[[method]]
+name    = "share_refusal_find"
+summary = "Filter `ShareRefusal` rows by field value"
+purposes = [
+  "find refusals for project sid proj1",
+  "which refusals are on the cards table?",
+  "Locate refusals that match project zeta",
+  "search for refusals by table and local sid",
+  "from audit, filter refusals from last hour",
+]
+
+[[method]]
+name    = "share_refusal_page"
+summary = "One WINDOW of `ShareRefusal` SmartIDs"
+purposes = [
+  "page through refusals showing 10 at a time",
+  "how many refusals are there in total?",
+  "the refusal list is long, I need to page through it with limit 15",
+  "browse refusals in chunks",
+  "navigate refusals one page at a time starting at offset 0",
+]
+
+[[method]]
+name    = "share_refusal_page_full"
+summary = "One WINDOW of `ShareRefusal` rows, hydrated"
+purposes = [
+  "Display the full details of refusals page by page",
+  "show the first 5 refusals with all fields including the row title",
+  "the paginated IDs are not enough, I need the full details per refusal",
+  "load refusals with full content in batches",
+  "In the dashboard, load a page of complete refusals for project eta",
+]
+
+[[method]]
+name    = "shared_copy_get"
+summary = "Load a single `SharedCopy` by SmartID"
+purposes = [
+  "open shared copy with sid copy123",
+  "what is the state of the shared copy for project P?",
+  "the shared copy for project theta is still in joining, open it to check",
+  "retrieve the full shared copy details",
+  "from script, get shared copy by id abc123",
+]
+
+[[method]]
+name    = "shared_copy_set"
+summary = "Create or update a `SharedCopy` (upsert)"
+purposes = [
+  "store a new shared copy for project P",
+  "May I manually create a shared copy?",
+  "the shared copy is not being created automatically",
+  "save this shared copy with updated state",
+  "Add a shared copy entry for project P",
+]
+
+[[method]]
+name    = "shared_copy_delete"
+summary = "Delete a `SharedCopy` by SmartID"
+purposes = [
+  "remove shared copy with sid copy456",
+  "how do I delete a shared copy that is no longer needed?",
+  "I have duplicate shared copies",
+  "clean up old shared copies",
+  "Erase the extra shared copy for project iota",
+]
+
+[[method]]
+name    = "shared_copy_list"
+summary = "Return an **array of strings, each a `SharedCopy` SmartID (sid)**"
+purposes = [
+  "list all shared copies currently stored on this Hero",
+  "What shared copies do I have?",
+  "Why is my shared copy not appearing in the list",
+  "Get the list of shared copies for debugging",
+]
+
+[[method]]
+name    = "shared_copy_list_full"
+summary = "Return every `SharedCopy` **fully hydrated** (the whole object each)"
+purposes = [
+  "Give me the full details of every shared copy",
+  "Can I get all shared copy records with all fields?",
+  "Fetch the full shared copy rows",
+  "export all shared copy objects with all fields for backup",
+  "Dump all shared copy objects to JSON",
+]
+
+[[method]]
+name    = "shared_copy_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Check if a shared copy exists with sid abc123",
+  "Does shared copy sid xyz exist?",
+  "confirm that the shared copy for project kappa still exists",
+  "I need to verify that a shared copy is still in the database",
+  "Verify existence of shared copy for project abc",
+]
+
+[[method]]
+name    = "shared_copy_find"
+summary = "Filter `SharedCopy` rows by field value"
+purposes = [
+  "Find shared copies by owner project sid",
+  "Which shared copies belong to project xyz?",
+  "I have many copies, filter by state active to find the ones in use",
+  "find all shared copies that are currently behind and need resync",
+  "search for shared copies where the owner is named in the record",
+]
+
+[[method]]
+name    = "shared_copy_page"
+summary = "One WINDOW of `SharedCopy` SmartIDs"
+purposes = [
+  "page through shared copy IDs with limit 25",
+  "How do I get the next page of shared copies?",
+  "I need to browse shared copies a few at a time, give me page one",
+  "get the first 10 shared copy IDs for the initial view",
+  "Show me shared copy IDs twenty-five at a time starting from offset 50",
+]
+
+[[method]]
+name    = "shared_copy_page_full"
+summary = "One WINDOW of `SharedCopy` rows, hydrated"
+purposes = [
+  "Fetch a page of full shared copy records",
+  "Can I get shared copies in batches with all fields?",
+  "Loading all shared copies crashes the UI",
+  "I need the next 50 shared copy objects",
+  "Get page of shared copies for project xyz with filter state=active",
+]
+
+[[method]]
+name    = "share_home"
+summary = "My projects, Shared with me, Invitations"
+purposes = [
+  "Show my project home with all shared copies",
+  "Give me the overview of my projects and copies shared with me",
+  "The project copies I am part of are missing from my home view",
+  "load the overview of my projects and shared projects together",
+  "Load the full dashboard of my owned and borrowed project copies",
+]
+
+[[method]]
+name    = "share_invite"
+summary = "Owner only"
+purposes = [
+  "Invite a person to my project",
+  "Add a new team member from a different Hero to my project",
+  "I want to invite someone from another Hero to collaborate on my project",
+  "Ask a contact to join my project as a member via their Hero address",
+  "Include a person by their Hero address in my project",
+]
+
+[[method]]
+name    = "share_people"
+summary = "Owner first, then by name"
+purposes = [
+  "List the people in project xyz",
+  "Who are the members of my project?",
+]
+
+[[method]]
+name    = "share_role_set"
+summary = "Owner only"
+purposes = [
+  "Promote a shared project participant to the lead role",
+  "Elevate a project member to lead role",
+  "A member cannot edit because their role is viewer",
+  "Change a shared project member from viewer to full member",
+  "Adjust a collaborator's access level in my shared project to lead",
+]
+
+[[method]]
+name    = "share_remove"
+summary = "Owner only"
+purposes = [
+  "Remove member sid xyz from my project",
+  "How do I kick someone out of a shared project?",
+  "I need to expel a member from my shared project roster",
+  "Expel a person from my shared project",
+  "Delete member abc from project def",
+]
+
+[[method]]
+name    = "share_join"
+summary = "Accepts the invite and asks the owner for the project"
+purposes = [
+  "Accept the invite from project XYZ",
+  "How do I join a project I was invited to?",
+  "I received an invite but cannot see the project data",
+  "A project invitation requires my acceptance",
+  "Join project using invite sid abc123",
+]
+
+[[method]]
+name    = "share_decline"
+summary = "Declines the invite"
+purposes = [
+  "Decline the invite from project XYZ",
+  "How do I reject an invitation?",
+  "The constant notifications about a project invite are annoying",
+  "Reject a project invitation that was sent in error",
+  "Get rid of a project invitation using its invite id",
+]
+
+[[method]]
+name    = "share_leave"
+summary = "A copy: tells the owner, the copy ends read-only"
+purposes = [
+  "Leave the shared project xyz",
+  "Stop participating in a shared project I was added to",
+  "I no longer want to be part of this shared project",
+  "I want to stop participating in the shared project Gamma",
+  "Quit a shared project using its local project id",
+]
+
+[[method]]
+name    = "share_status"
+summary = "For the open project"
+purposes = [
+  "What is the current sharing state of my project?",
+  "Is my project copy still in sync with the owner?",
+  "Check if my shared project copy has any pending changes to send",
+  "Does my shared project copy have any refused changes from the owner?",
+  "What is the delivery status of my shared project copy?",
+]
+
+[[method]]
+name    = "share_refusals_clear"
+summary = "Deletes the copy's refusals"
+purposes = [
+  "Clear all refusals for project xyz",
+  "How do I dismiss the refused changes?",
+  "I see old refusals that I want to remove",
+  "Purge the list of refused edits on my project",
+  "Delete refusals for project sid abc",
+]
+
+[[method]]
+name    = "service_message_receive"
+summary = "Communicator's hook"
+purposes = [
+  "Accept an incoming share update message from another Hero",
+  "Receive a share update message from another Hero",
+  "There is a queued service message for project sharing",
+  "A share update from another Hero is queued and must be handled",
+  "Handle the inbound service call for a shared project update",
+]
+
+[[method]]
+name    = "export"
+summary = "Write every record of this domain's rootobjects to `<dir>/<Type>/<sid>.otoml` (OTOML, sid = file"
+purposes = [
+  "Backup the entire share domain to a directory for safekeeping",
+  "How do I dump the share domain to files?",
+  "Write all share records to files so I can move them to another system",
+  "I need to save all share rows for migration",
+  "Write the share domain to a backup location",
+]
+
+[[method]]
+name    = "seed"
+summary = "Load a corpus directory (`<dir>/<Type>/<sid>.otoml`) into this domain through the same write path as"
+purposes = [
+  "Restore the share domain from files",
+  "How do I import share data from a backup?",
+  "The share data is missing, need to restore from files",
+  "Restore the share domain from the saved backup files",
+]
+
+[[method]]
+name    = "apply"
+summary = "Converge this domain on the corpus at `<dir>/<Type>/<sid>.otoml`"
+purposes = [
+  "Synchronize the share domain with a source directory",
+  "Bring the share domain in sync with the latest source directory",
+  "The share data is out of sync with the source files",
+  "Update the share domain using the latest corpus files",
+  "Refresh the share domain using a backup",
+]
+
+[[method]]
+name    = "plan"
+summary = "What `apply` WOULD do with the corpus at `<dir>`, without writing anything"
+purposes = [
+  "Preview what apply would do to share domain",
+  "Simulate the update on the share domain without writing",
+  "Show me a dry run of what the corpus would do to the share domain",
+  "See a dry-run result for the share domain",
+  "Dry run the corpus update on the share domain to see changes",
+]

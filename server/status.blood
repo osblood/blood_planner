@@ -1,0 +1,234 @@
+/// What the planner works out of a project: the state of every item, from its dates, its links and
+/// what is done. Nothing of it is stored.
+namespace planner
+
+pub struct Calc {
+    pub d: ProjectData,
+    pub now: i64,
+    /// By `kind:sid`.
+    pub states: Map<str, planner.track.ItemStatus>,
+    /// `board:column` of the columns that count as done.
+    priv done_columns: Set<str>,
+}
+
+pub fn or_else(given: u32, otherwise: i64) -> i64 { if given == 0 { otherwise } else { given.to_i64() } }
+
+pub fn sid_of<T: store.Row>(x: T) -> str { store.Row.sid(x) }
+
+pub fn key(kind: planner.project.ItemKind, sid: str) -> str { "${store.word(kind)}:$sid" }
+
+pub fn item(kind: planner.project.ItemKind, sid: str) -> planner.project.ItemRef { planner.project.ItemRef { kind, sid: sid.clone() } }
+
+/// The row with this sid.
+pub fn row<T: store.Row + std.Clone + std.Storable>(rows: Vec<T>, sid: str) -> Option<T> {
+    for x in rows { if store.Row.sid(x) == sid { return .Some(x.clone()) } }
+    .None
+}
+
+/// What `from` points at with `rel`.
+pub fn Calc.onto(c: Calc, kind: planner.project.ItemKind, from: str, rel: planner.plan.Rel) -> Vec<planner.project.ItemRef> {
+    [item(l.to_kind, l.to_sid) for l in c.d.links if l.from_sid == from && l.from_kind == kind && l.rel == rel]
+}
+
+/// What points at `to` with `rel`.
+pub fn Calc.from(c: Calc, kind: planner.project.ItemKind, to: str, rel: planner.plan.Rel) -> Vec<str> {
+    [l.from_sid.clone() for l in c.d.links if l.to_sid == to && l.to_kind == kind && l.rel == rel]
+}
+
+pub fn Calc.state(c: Calc, kind: planner.project.ItemKind, sid: str) -> Option<planner.track.ItemState> {
+    if c.states.get_view(key(kind, sid)) is .Some(s) { .Some(s.label) } else { .None }
+}
+
+pub fn Calc.troubled(c: Calc, kind: planner.project.ItemKind, sid: str) -> bool {
+    if c.state(kind, sid) is .Some(s) { s == .Late || s == .AtRisk } else { false }
+}
+
+pub fn Calc.card_done(c: Calc, x: planner.board.Card) -> bool { c.done_columns.contains("${x.board_sid}:${x.column}") }
+
+priv fn fresh(kind: planner.project.ItemKind, sid: str, label: planner.track.ItemState, due: Option<rpcbin.Time>) -> planner.track.ItemStatus {
+    planner.track.ItemStatus { item: item(kind, sid), label, due }
+}
+
+priv fn past(t: Option<rpcbin.Time>, now: i64) -> bool { if t is .Some(x) { x.secs + DAY < now } else { false } }
+
+/// When it is done at the pace since `start`; nothing before there is a pace.
+priv fn forecast(start: Option<rpcbin.Time>, n: u64, of: u64, now: i64) -> Option<i64> {
+    let .Some(s) = start else { return .None }
+    let gone = now - s.secs
+    if n == 0 || of == 0 || gone < 7 * DAY { return .None }
+    if n >= of { return .Some(now) }
+    .Some(s.secs + (gone.to_f64() / (n.to_f64() / of.to_f64())).to_i64())
+}
+
+priv fn part(n: u64, of: u64) -> u32 { if of == 0 { 0 } else { (n * 100 / of).to_u32() } }
+
+priv fn keep(mut c: Calc, s: planner.track.ItemStatus) { let _ = c.states.insert(key(s.item.kind, s.item.sid), s.clone()) }
+
+pub fn calc(move d: ProjectData, now: i64) -> Calc {
+    let done: Set<str> = Set.new()
+    for b in d.boards { for col in b.columns { if col.done { let _ = done.insert("${sid_of(b)}:${col.name}") } } }
+    let c = Calc { d: move d, now, states: Map.new(), done_columns: move done }
+    // In this order: each counts what the ones before it are.
+    cards(mut c)
+    deliverables(mut c)
+    requirements(mut c)
+    milestones(mut c)
+    others(mut c)
+    c
+}
+
+priv fn cards(mut c: Calc) {
+    for i in 0..c.d.cards.len() {
+        let x = c.d.cards[i].clone()
+        let s = fresh(.Card, sid_of(x), .Open, x.due)
+        if c.card_done(x) { s.label = .Done } else if past(x.due, c.now) { s.label = .Late }
+        let (n, of) = (x.checklist.count() { it => it.done }, x.checklist.len())
+        if of > 0 { s.progress_pct = part(n, of); s.progress_of = "$n / $of steps" }
+        keep(mut c, s)
+    }
+}
+
+priv fn deliverables(mut c: Calc) {
+    let margin = or_else(c.d.project.thresholds.risk_margin_days, 2) * DAY
+    for i in 0..c.d.deliverables.len() {
+        let x = c.d.deliverables[i].clone()
+        let sid = sid_of(x)
+        let s = fresh(.Deliverable, sid, .Planned, x.due)
+        let (n, of, what) = (x.checklist.count() { it => it.done }, x.checklist.len(), "checklist")
+        if of == 0 {
+            what = "cards"
+            for from in c.from(.Deliverable, sid, .About) {
+                if row(c.d.cards, from) is .Some(card) { of += 1; if c.card_done(card) { n += 1 } }
+            }
+        }
+        if of > 0 { s.progress_pct = part(n, of); s.progress_of = "$n / $of $what" }
+        if x.state == .Done || (of > 0 && n == of && x.state != .Cancelled) {
+            s.label = .Done
+            s.progress_pct = 100
+        } else if x.state == .Cancelled { s.label = .Cancelled } else {
+            let f = forecast(x.start, n, of, c.now)
+            let slips = false
+            if f is .Some(end) {
+                s.forecast = .Some(at(end))
+                if x.due is .Some(due) { s.slip_days = days_between(due.secs, end).to_i32(); slips = end > due.secs + margin }
+            }
+            let started = x.start is .Some(t) && t.secs <= c.now
+            if past(x.due, c.now) { s.label = .Late } else if slips { s.label = .AtRisk } else if x.state == .InProgress || started { s.label = .OnTrack }
+        }
+        keep(mut c, s)
+    }
+}
+
+/// The later one.
+priv fn latest(a: Option<rpcbin.Time>, b: Option<rpcbin.Time>) -> Option<rpcbin.Time> {
+    let .Some(x) = a else { return b }
+    let .Some(y) = b else { return a }
+    if y.secs > x.secs { b } else { a }
+}
+
+priv fn requirements(mut c: Calc) {
+    for i in 0..c.d.requirements.len() {
+        let x = c.d.requirements[i].clone()
+        let sid = sid_of(x)
+        let s = fresh(.Requirement, sid, .Open, x.due)
+        let (n, of) = (x.criteria.count() { it => it.accepted }, x.criteria.len())
+        if of > 0 { s.progress_pct = part(n, of); s.progress_of = "$n / $of criteria" }
+        // Without a date of its own: that of the first milestone that needs it.
+        if s.due is .None {
+            for from in c.from(.Requirement, sid, .Needs) {
+                if row(c.d.milestones, from) is .Some(m) && m.target_date is .Some(t) && (s.due is .None || (s.due ?? t).secs > t.secs) { s.due = .Some(t) }
+            }
+        }
+        let meets = c.onto(.Requirement, sid, .MetBy)
+        if x.state == .Dropped || x.priority == .Wont { s.label = .Dropped } else if x.state == .Met || (of > 0 && n == of) {
+            s.label = .Met
+            s.progress_pct = 100
+        } else if meets.len() == 0 && x.priority == .Must { s.label = .Gap } else if past(s.due, c.now) { s.label = .Late } else if meets.len() > 0 && !meets.any({ m => !c.troubled(m.kind, m.sid) }) {
+            s.label = .AtRisk
+            for m in meets { if c.states.get_view(key(m.kind, m.sid)) is .Some(of_it) { s.forecast = latest(s.forecast, of_it.forecast) } }
+        }
+        keep(mut c, s)
+    }
+}
+
+priv fn milestones(mut c: Calc) {
+    let margin = or_else(c.d.project.thresholds.risk_margin_days, 2)
+    for i in 0..c.d.milestones.len() {
+        let x = c.d.milestones[i].clone()
+        let sid = sid_of(x)
+        let s = fresh(.Milestone, sid, .Planned, x.target_date)
+        let needs_ = c.onto(.Milestone, sid, .Needs)
+        let ships = c.from(.Milestone, sid, .ShipsIn)
+        let met = needs_.count() { q => c.state(.Requirement, q.sid) == .Some(.Met) }
+        if needs_.len() > 0 {
+            s.progress_pct = part(met, needs_.len())
+            s.progress_of = "$met / ${needs_.len()} requirements met"
+        } else if ships.len() > 0 {
+            let done = ships.count() { q => c.state(.Deliverable, q) == .Some(.Done) }
+            s.progress_pct = part(done, ships.len())
+            s.progress_of = "$done / ${ships.len()} deliverables done"
+        }
+        let last: Option<rpcbin.Time> = .None
+        for q in ships {
+            if c.states.get_view(key(.Deliverable, q)) is .Some(of_it) && of_it.label != .Done { last = latest(last, if of_it.forecast is .Some(_) { of_it.forecast } else { of_it.due }) }
+        }
+        if x.target_date is .Some(t) && last is .Some(f) && f.secs > t.secs {
+            s.forecast = last
+            s.slip_days = days_between(t.secs, f.secs).to_i32()
+        }
+        let gap = needs_.any { q =>
+            let state = c.state(.Requirement, q.sid)
+            let must = if row(c.d.requirements, q.sid) is .Some(r) { r.priority == .Must } else { false }
+            must && (state == .Some(.Gap) || state == .Some(.AtRisk))
+        }
+        if x.state == .Done { s.label = .Done } else if x.state == .Cancelled { s.label = .Cancelled } else if past(x.target_date, c.now) { s.label = .Late } else if gap || ships.any({ q => c.troubled(.Deliverable, q) }) || s.slip_days.to_i64() > margin { s.label = .AtRisk } else if x.state == .InProgress { s.label = .OnTrack }
+        keep(mut c, s)
+    }
+}
+
+/// The SWOT items and the measures.
+priv fn others(mut c: Calc) {
+    for i in 0..c.d.swots.len() {
+        let x = c.d.swots[i].clone()
+        let s = fresh(.Swot, sid_of(x), .Open, x.review_by)
+        let risky = x.kind == .Weakness || x.kind == .Threat
+        let open = risky && x.response != .Accept && c.onto(.Swot, sid_of(x), .AddressedBy).len() == 0
+        if x.state == .Closed { s.label = .Closed } else if past(x.review_by, c.now) { s.label = .Late } else if open { s.label = .Gap } else if x.state == .Handled { s.label = .Handled }
+        keep(mut c, s)
+    }
+    for i in 0..c.d.measures.len() {
+        let x = c.d.measures[i].clone()
+        let s = fresh(.Measure, sid_of(x), .Open, x.by)
+        if c.from(.Measure, sid_of(x), .Proves).len() == 0 { s.label = .Gap }
+        keep(mut c, s)
+    }
+}
+
+pub fn Calc.statuses(c: Calc) -> Vec<planner.track.ItemStatus> {
+    let all = [s.clone() for (_, s) in c.states.entries()]
+    all.sort_by() { a, b => match a.item.sid.cmp(b.item.sid) { .Equal => store.word(a.item.kind).cmp(store.word(b.item.kind)), other => other } }
+    all
+}
+
+priv fn coded(code: str, title: str) -> str { if code.len() == 0 { title.clone() } else { "$code $title" } }
+
+/// `M1 Title` of an item, as reasons and ledger titles name it.
+pub fn label_of(d: ProjectData, kind: planner.project.ItemKind, sid: str) -> str {
+    match kind {
+        .Project => return d.project.name.clone(),
+        .Milestone => if row(d.milestones, sid) is .Some(x) { return coded(x.code, x.title) },
+        .Requirement => if row(d.requirements, sid) is .Some(x) { return coded(x.code, x.title) },
+        .Deliverable => if row(d.deliverables, sid) is .Some(x) { return coded(x.code, x.title) },
+        .Swot => if row(d.swots, sid) is .Some(x) { return coded(x.code, x.title) },
+        .Card => if row(d.cards, sid) is .Some(x) { return coded(x.code, x.title) },
+        .Measure => if row(d.measures, sid) is .Some(x) { return x.name.clone() },
+        .Member => if row(d.members, sid) is .Some(x) { return x.name.clone() },
+        .Resource => if row(d.resources, sid) is .Some(x) { return x.name.clone() },
+        .CostCenter => if row(d.cost_centers, sid) is .Some(x) { return x.name.clone() },
+        .RevenueCenter => if row(d.revenue_centers, sid) is .Some(x) { return x.name.clone() },
+        .Board => if row(d.boards, sid) is .Some(x) { return x.name.clone() },
+        .Entry => if row(d.entries, sid) is .Some(x) { return x.title.clone() },
+        .Decision => if row(d.decisions, sid) is .Some(x) { return x.title.clone() },
+    }
+    ""
+}

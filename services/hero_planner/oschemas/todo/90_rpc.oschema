@@ -1,0 +1,9 @@
+# hero_planner.todo — custom RPCs
+
+service TodoService {
+  version:     "0.1.0"
+  description: "Todo — personal tasks in lists, with completion, deadlines and priorities."
+
+  todo_complete(todo_sid: str) -> Todo # sets done=true + first done_at; -32002 if missing
+  todo_reopen(todo_sid: str)   -> Todo # sets done=false + clears done_at; -32002 if missing
+}

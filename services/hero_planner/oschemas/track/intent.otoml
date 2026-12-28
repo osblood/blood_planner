@@ -1,0 +1,107 @@
+O:
+format  = "hero.intent/1"
+level   = "domain"
+module  = "hero_planner"
+domain  = "track"
+summary = "Computed views of a project: signals (late, at risk, over budget, bottleneck, gap), item status and forecasts, load, and money over time."
+source_hash = "sha256:b77db799f1d010671403c9dc93184b5d71fe160ab036915715d184399e1ce994"
+
+purposes = [
+  "I need the track overview with chain counts for the cloud migration",
+  "Check the track signals for bottlenecks in the deployment project",
+  "Show the track overview with next milestone for the main project",
+  "Build a track overview report for the alpha release",
+  "Retrieve the track signals for the slipping beta project",
+  "List the track items that are overdue for the mobile app project",
+  "Examine the track load for the design team in the current sprint",
+  "The timeline is slipping, show the track overview for the data pipeline",
+  "Our budget is nearly exhausted get the money summary",
+  "Retrieve all at-risk track signals for the website overhaul",
+  "Provide the complete track overview for the customer portal",
+  "Find bottleneck track signals for the infrastructure project",
+  "Verify project on-track status from the dashboard",
+  "Look at the track overview forecast for the deadline",
+  "Pull the latest track signals for the security audit",
+  "Review the track load for the QA team",
+  "Display the track overview for Project Alpha",
+  "Get the money summary for Project Beta",
+  "Generate a track overview for the CI pipeline",
+  "Obtain the track items statuses for the platform upgrade",
+]
+
+[[method]]
+name    = "track_overview"
+summary = "Computes dashboard overview with chain counts, next milestone, top 5 signals and money"
+purposes = [
+  "Render the project overview dashboard with chain counts",
+  "Need the overall project status overview",
+  "Obtain the project overview for a clear picture",
+  "The team requires a comprehensive project dashboard",
+  "Create the dashboard for project alpha",
+]
+
+[[method]]
+name    = "track_signals"
+summary = "Computes all active attention signals sorted by urgency"
+purposes = [
+  "List all the attention signals for the project",
+  "Retrieve the items at risk or late from the signal list",
+  "Locate the warnings in my project signals",
+  "Give me every active warning sorted by urgency from signals",
+  "Get the signal list for project 'beta'",
+]
+
+[[method]]
+name    = "track_items"
+summary = "Computes live status labels, progress and schedule slip for all tracked items"
+purposes = [
+  "Show the status of all items in the project",
+  "Which items are behind schedule?",
+  "Some items are showing wrong due dates",
+  "I need the current progress percentage for every item",
+  "Fetch the item statuses for project 'gamma'",
+]
+
+[[method]]
+name    = "track_load"
+summary = "Computes capacity utilization per member and resource over the requested day window"
+purposes = [
+  "Display capacity utilization for each team member for the next 30 days",
+  "Who is over capacity right now in the load report",
+  "Quantify team overload with capacity and booked hours from the load report",
+  "Compare booked hours vs capacity for each member over the next month",
+  "Calculate the load report for project delta for 30 days",
+]
+
+[[method]]
+name    = "track_chain"
+summary = "The items above and below an item, followed through its links"
+purposes = [
+  "Show me the chain of items linked to this requirement",
+  "What deliverables are connected to this milestone in the chain",
+  "The relationship between items is unclear",
+  "Trace the purpose of a deliverable through the item chain",
+  "Trace the dependencies for item req-42",
+]
+
+[[method]]
+name    = "money_summary"
+summary = "Computes budget, spend, forecast, center/milestone rollups and unconverted currencies"
+purposes = [
+  "Want the budget summary for the project from money summary",
+  "Tell me the amount spent so far from the money summary",
+  "Look up the money summary breakdown since our budget is almost gone",
+  "Produce the budget breakdown by cost center and milestone for the project",
+  "View the budget report for project epsilon",
+]
+
+[[method]]
+name    = "money_over_time"
+summary = "Computes monthly cumulative planned, actual, forecast cost and revenue series"
+purposes = [
+  "Chart the planned vs actual spending over time",
+  "Can you show me the monthly cost forecast?",
+  "The financial trend is unclear month by month",
+  "I want to see how costs and revenue accumulate over months",
+  "Generate the monthly money series for project 'zeta'",
+]

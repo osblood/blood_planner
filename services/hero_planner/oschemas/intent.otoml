@@ -1,0 +1,29 @@
+O:
+format  = "hero.intent/1"
+level   = "module"
+module  = "hero_planner"
+summary = "OpenRPC JSON-RPC daemon — projects from purpose to delivery over a Unix socket: purpose, SWOT, milestones, requirements, deliverables, boards, resources, money, Foundry links and computed tracking"
+source_hash = "sha256:03b479bcde7a1d2ba0af41b4cc0f6840fa174506672f3c4af868b6443faf5009"
+
+purposes = [
+  "show me the kanban board for the maker shop project",
+  "add a milestone for phase two",
+  "link this requirement to the design repo",
+  "list my personal todos for today",
+  "what is the budget status for the mobile app project",
+  "which tasks are assigned to me across all projects",
+  "generate a PDF of the entire project plan",
+  "my milestone is late but I don't know why",
+  "requirement document for login feature is missing",
+  "the project timeline is not updating",
+  "get the critical path of the data migration project",
+  "share the project plan with an external partner",
+  "how do I create a new project in hero planner",
+  "what is a SWOT analysis and where do I add it",
+  "record a revenue of $10,000 from the Smith project",
+  "check the health of the planner service",
+  "export the project deliverables list to csv",
+  "move this card to the done column",
+  "sync project milestones with the hero foundry repo",
+  "run a daily report that emails the team",
+]

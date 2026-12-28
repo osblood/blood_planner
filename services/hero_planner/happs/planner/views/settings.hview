@@ -1,0 +1,249 @@
+# Planner — Project Settings: details, signal thresholds, export, import, clone, and delete.
+view settings "Settings"
+
+import "widgets/planner_shell"
+
+use hero_planner.project
+
+state proj: string = "" route
+state loaded_proj: string = ""
+
+# Project form fields
+state f_name: string = ""
+state f_desc: string = ""
+state f_state: string = "active"
+state f_currency: string = "EUR"
+state f_start: string = ""
+state f_end: string = ""
+state f_template: bool = false
+
+# Signal thresholds (0 = use default)
+state th_due_soon: int = 0
+state th_load_warn: int = 0
+state th_items_per_person: int = 0
+state th_risk_margin: int = 0
+state th_budget_warn: int = 0
+state th_pace_weeks: int = 0
+state th_reminder_days: int = 0
+
+# Modals: Clone & Import
+state clone_open: bool = false
+state clone_name: string = ""
+state clone_struct_only: bool = false
+
+state import_open: bool = false
+state import_name: string = ""
+state import_json: string = ""
+
+state exported_json: string = ""
+
+query projects_q = hero_planner.project.project_list_full()
+
+let pj_rows = projects_q.?value.orValue([])
+let pj_sids = pj_rows.map(p, string(p.?sid.orValue("0000")))
+let pj_names = pj_rows.map(p, string(p.name))
+let active_proj = proj != "" && proj in pj_sids ? proj : pj_sids.first().orValue("")
+
+state blank_p: hero_planner/project/Project = {name="-", description="", currency="EUR", state="active", template=false, counters={}, purpose={statement="", in_scope=[], out_of_scope=[], reviewed_by=[], changed_since_review=false}, focus={decision_sid="", now=[], next=[], later=[]}, thresholds={budget_warn_pct=0, due_soon_days=0, items_per_person=0, load_warn_pct=0, pace_weeks=0, reminder_days=0, risk_margin_days=0}}
+let cur_p = pj_rows.filter(p, string(p.?sid.orValue("0000")) == active_proj).first().orValue(blank_p)
+
+fn ymd(t: int) -> string = t <= 0 ? "" : string(timestamp(t)).substring(0, 10)
+
+action load_form = local
+    do
+        set loaded_proj = active_proj
+        set f_name = cur_p.name
+        set f_desc = cur_p.description
+        set f_state = string(cur_p.state)
+        set f_currency = cur_p.currency != "" ? cur_p.currency : "EUR"
+        set f_start = ymd(cur_p.?start.orValue(0))
+        set f_end = ymd(cur_p.?end.orValue(0))
+        set f_template = cur_p.template
+        set th_due_soon = cur_p.thresholds.due_soon_days
+        set th_load_warn = cur_p.thresholds.load_warn_pct
+        set th_items_per_person = cur_p.thresholds.items_per_person
+        set th_risk_margin = cur_p.thresholds.risk_margin_days
+        set th_budget_warn = cur_p.thresholds.budget_warn_pct
+        set th_pace_weeks = cur_p.thresholds.pace_weeks
+        set th_reminder_days = cur_p.thresholds.reminder_days
+        set exported_json = ""
+
+every 300ms
+    if active_proj != "" && loaded_proj != active_proj && projects_q.?value.hasValue()
+        load_form()
+
+action save_settings = call hero_planner.project.project_set(data={
+    sid = cur_p.?sid.orValue("0000"),
+    name = f_name.trim(),
+    description = f_desc.trim(),
+    currency = f_currency.trim().upperAscii(),
+    state = json.decode(json.encode(f_state), hero_planner/project/ProjectState).orValue("active"),
+    start = (f_start == "" ? [0] : [int(timestamp(f_start + "T00:00:00Z"))]).filter(x, x > 0).first(),
+    end = (f_end == "" ? [0] : [int(timestamp(f_end + "T00:00:00Z"))]).filter(x, x > 0).first(),
+    template = f_template,
+    counters = cur_p.counters,
+    purpose = cur_p.purpose,
+    focus = cur_p.focus,
+    thresholds = {
+        due_soon_days = th_due_soon,
+        load_warn_pct = th_load_warn,
+        items_per_person = th_items_per_person,
+        risk_margin_days = th_risk_margin,
+        budget_warn_pct = th_budget_warn,
+        pace_weeks = th_pace_weeks,
+        reminder_days = th_reminder_days
+    }
+})
+    on ok
+        toast success "Project settings saved"
+        reload projects_q
+    on err: toast danger err.message
+
+action export_project = call hero_planner.project.project_export(project_sid=active_proj)
+    on ok
+        set exported_json = result
+        save {name=(f_name.trim().lowerAscii().replace(" ", "_") + ".json"), text=result}
+        toast success "Project exported"
+    on err: toast danger err.message
+
+action do_clone = call hero_planner.project.project_clone(req={
+    project_sid = active_proj,
+    name = clone_name.trim(),
+    structure_only = clone_struct_only
+})
+    on ok
+        set clone_open = false
+        set proj = string(result.?sid.orValue("0000"))
+        set loaded_proj = ""
+        toast success ("Cloned to " + clone_name.trim())
+        reload projects_q
+    on err: toast danger err.message
+
+action do_import = call hero_planner.project.project_import(req={
+    json = import_json,
+    name = import_name.trim()
+})
+    on ok
+        set import_open = false
+        set import_json = ""
+        set import_name = ""
+        set proj = string(result.?sid.orValue("0000"))
+        set loaded_proj = ""
+        toast success "Project imported"
+        reload projects_q
+    on err: toast danger err.message
+
+action delete_project = call hero_planner.project.project_remove(project_sid=active_proj)
+    confirm {title="Delete " + f_name + "?", effect="This deletes the project and every milestone, requirement, deliverable, board, and entry in it.", verb="Delete project"}
+    on ok
+        set proj = ""
+        set loaded_proj = ""
+        toast warning "Project deleted"
+        reload projects_q
+    on err: toast danger err.message
+
+PlannerShell page="settings" proj=active_proj projects=pj_rows.map(p, {sid=string(p.?sid.orValue("0000")), name=string(p.name)}) loaded=projects_q.?value.hasValue()
+    PageHead title="Settings" sub="Project details, signal thresholds, export, import, clone, and delete."
+        Row gap=2 align=center
+            if size(pj_rows) > 1
+                Select value=active_proj options=pj_sids labels=pj_names width="200px"
+                    on change: set proj = value
+            Button "Import JSON…" size=sm
+                on click
+                    set import_name = ""
+                    set import_json = ""
+                    set import_open = true
+            Button (save_settings.running ? "Saving…" : "Save") tone=primary size=sm disabled=(active_proj == "" || f_name.trim() == "" || save_settings.running)
+                on click: save_settings()
+
+    LoadError of=projects_q title="Could not load your projects" method="hero_planner.project.project_list_full" retry=true
+        on retry: reload projects_q
+    if projects_q.loading && !projects_q.?value.hasValue()
+        Skeleton rows=6
+    elif active_proj == "" && projects_q.?value.hasValue()
+        EmptyState "No project selected. Import a project JSON or create one from Plan." icon="settings"
+    elif active_proj != ""
+        Grid columns=2 gap=4
+            Card title="Project"
+                Column gap=3
+                    Field label="Name"
+                        TextInput value<=>f_name placeholder="Project name"
+                    Field label="Description"
+                        TextInput value<=>f_desc placeholder="One-line summary"
+                    Row gap=3
+                        Field label="State"
+                            Select value<=>f_state options=["active", "paused", "closed"] labels=["Active", "Paused", "Closed"]
+                        Field label="Base Currency"
+                            TextInput value<=>f_currency placeholder="EUR" width="120px"
+                    Row gap=3
+                        Field label="Start Date"
+                            DateInput value<=>f_start
+                        Field label="End Date"
+                            DateInput value<=>f_end
+                    Checkbox "Use as a template for new projects" value<=>f_template
+
+            Card title="Signal Thresholds"
+                Column gap=2
+                    Text "0 uses the default threshold." size=12 tone=mut
+                    SettingRow label="Days ahead for due soon" hint="Default: 14"
+                        NumberInput value<=>th_due_soon min=0 max=365 width="120px" label="Days ahead for due soon"
+                    SettingRow label="Person load warning (%)" hint="Default: 100"
+                        NumberInput value<=>th_load_warn min=0 max=500 width="120px" label="Person load warning (%)"
+                    SettingRow label="Open items in 30d / person" hint="Default: 8"
+                        NumberInput value<=>th_items_per_person min=0 max=100 width="120px" label="Open items in 30d / person"
+                    SettingRow label="At-risk margin (days)" hint="Default: 2"
+                        NumberInput value<=>th_risk_margin min=0 max=90 width="120px" label="At-risk margin (days)"
+                    SettingRow label="Budget warning (%)" hint="Default: 90"
+                        NumberInput value<=>th_budget_warn min=0 max=200 width="120px" label="Budget warning (%)"
+                    SettingRow label="Forecast window (weeks)" hint="Default: 4"
+                        NumberInput value<=>th_pace_weeks min=0 max=52 width="120px" label="Forecast window (weeks)"
+                    SettingRow label="Reminders (days before due)" hint="Default: 3"
+                        NumberInput value<=>th_reminder_days min=0 max=60 width="120px" label="Reminders (days before due)"
+
+        Card title="Export, Import, Clone & Delete"
+            Column gap=3
+                Row gap=2 wrap=true align=center
+                    Button "Export JSON" size=sm disabled=export_project.running
+                        on click: export_project()
+                    Button "Import JSON…" size=sm
+                        on click
+                            set import_name = ""
+                            set import_json = ""
+                            set import_open = true
+                    Button "Clone Project…" size=sm
+                        on click
+                            set clone_name = f_name + " (copy)"
+                            set clone_struct_only = false
+                            set clone_open = true
+                    Spacer
+                    Button "Delete Project" size=sm tone=danger disabled=delete_project.running
+                        on click: delete_project()
+                if exported_json != ""
+                    Row gap=2 align=center
+                        Text "Exported JSON ready" size=12 tone=mut
+                        CopyButton exported_json label="Copy JSON" size="sm"
+
+    Modal title="Clone Project" open=clone_open width=460
+        on close: set clone_open = false
+        Column gap=3
+            Field label="New project name"
+                TextInput value<=>clone_name placeholder="Project name"
+            Switch value<=>clone_struct_only label="Structure only (skip ledger entries & cards)"
+        slot actions
+            Button "Cancel"
+                on click: set clone_open = false
+            Button "Clone" tone=primary disabled=(clone_name.trim() == "" || do_clone.running)
+                on click: do_clone()
+
+    Modal title="Import Project JSON" open=import_open width=560
+        on close: set import_open = false
+        Column gap=3
+            Field label="Override project name (optional)"
+                TextInput value<=>import_name placeholder="Leave blank to keep exported name"
+            Field label="Project JSON"
+                TextArea value<=>import_json rows=10 mono=true placeholder="Paste exported project JSON here…"
+        slot actions
+            Button "Cancel"
+                on click: set import_open = false
+            Button "Import" tone=primary disabled=(import_json.trim() == "" || do_import.running)
+                on click: do_import()

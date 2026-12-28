@@ -1,0 +1,16 @@
+# hero_planner.plan — Requirement
+
+# Requirement [rootobject]
+# One thing that must be true to reach a milestone; met by deliverables or resources.
+Requirement = {
+  project_sid: str @index @ref(project:Project)
+  code:        str
+  title:       str @nonblank
+  description: str
+  kind:        str = "function"           # open: function, quality, legal, business, people, place, other
+  priority:    Priority = "should"
+  criteria:    [Criterion]
+  due?:        otime                      # ?=earliest target of the milestones that need it
+  owner_sid:   str @ref(project:Member)
+  state:       RequirementState = "open"
+}

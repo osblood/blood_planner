@@ -1,0 +1,24 @@
+/// What the domain `work` does. This file is yours: `oschema` made it once, and never writes it again.
+namespace planner.work
+
+pub layer WorkApi.Live: WorkApi needs { sql.Db, store.Place, std.sys.Clock, rpcbin.Caller } {
+    fn work_mine() -> std.Vec<MyItem> fails { rpcbin.Fault } {
+        let caller = planner.person()
+        let out: std.Vec<MyItem> = []
+        for p in store.all<planner.project.Project>()? {
+            if p.template || p.state == .Closed { continue }
+            let c = planner.calc(planner.load(planner.sid_of(p))?, planner.now())
+            if my_row(c.d.members, caller) is .Some(m) { for x in c.mine(planner.sid_of(m)) { out.push(x.clone()) } }
+        }
+        planner.in_my_order(mut out)
+        out
+    }
+}
+
+/// The member that the caller is: the one with this person, or else the first lead who is on this
+/// Hero, since only its owner gets here without a row.
+priv fn my_row(all: std.Vec<planner.project.Member>, caller: str) -> std.Option<planner.project.Member> {
+    for m in all { if caller.len() > 0 && m.person == caller { return .Some(m.clone()) } }
+    for m in all { if m.role == .Lead && m.address.len() == 0 { return .Some(m.clone()) } }
+    .None
+}

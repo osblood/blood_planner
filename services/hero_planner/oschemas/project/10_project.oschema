@@ -1,0 +1,17 @@
+# hero_planner.project — Project
+
+# Project [rootobject]
+# One effort with one purpose; every other row names it by project_sid.
+Project = {
+  name:             str @nonblank @index @unique(fold)
+  description:      str                                # one line
+  state:            ProjectState = "active" @index
+  currency:         str = "EUR"                        # base currency, ISO 4217
+  start?:           otime
+  end?:             otime
+  template:         bool
+  purpose:          Purpose
+  focus:            Focus
+  thresholds:       Thresholds
+  counters:         {str: i64}                         # next code number per kind; server-owned
+}

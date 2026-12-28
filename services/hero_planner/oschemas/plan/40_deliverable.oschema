@@ -1,0 +1,17 @@
+# hero_planner.plan — Deliverable
+
+# Deliverable [rootobject]
+# Something handed over: a release, document, website, contract, service; code ones are built in Foundry.
+Deliverable = {
+  project_sid: str @index @ref(project:Project)
+  code:        str
+  title:       str @nonblank
+  description: str
+  kind:        str = "release"            # open: release, document, website, contract, service, event, other
+  version:     str
+  start?:      otime
+  due?:        otime
+  owner_sid:   str @ref(project:Member)
+  checklist:   [project:CheckItem]        # progress for deliverables that are not code
+  state:       WorkState = "planned"
+}

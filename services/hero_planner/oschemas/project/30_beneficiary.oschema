@@ -1,0 +1,24 @@
+# hero_planner.project — Beneficiary and Measure (the purpose page)
+
+# Beneficiary [rootobject]
+# Who the project serves.
+Beneficiary = {
+  project_sid: str @index @ref(Project)
+  who:         str @nonblank
+  need:        str
+  evidence:    str # how we know
+  position:    u32
+}
+
+# Measure [rootobject]
+# A success measure of the purpose; milestones prove it through links.
+Measure = {
+  project_sid: str @index @ref(Project)
+  code:        str
+  name:        str @nonblank
+  target:      str          # free text: "100", "< 10 min"
+  by?:         otime
+  current:     str          # ""=not measured
+  current_at?: otime
+  position:    u32
+}

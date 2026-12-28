@@ -1,0 +1,226 @@
+/// The example project: a shop for independent makers. Its rows are an export of what the Rust
+/// planner makes, with every date as seconds from the day it is made, so it always looks alive.
+namespace planner
+
+priv fn moved(mut t: Option<rpcbin.Time>, today: i64) { if t is .Some(x) { t = .Some(at(x.secs + today)) } }
+
+/// Makes the example, and gives its sid.
+pub fn make_demo() -> str needs { sql.Db, store.Place, std.sys.Clock } fails { rpcbin.Fault } {
+    let d = read_export(EXAMPLE)?
+    let today = now() / DAY * DAY
+    moved(mut d.project.start, today)
+    moved(mut d.project.end, today)
+    moved(mut d.project.purpose.reviewed_at, today)
+    moved(mut d.project.focus.agreed_at, today)
+    for i in 0..d.measures.len() { moved(mut d.measures[i].by, today) }
+    for i in 0..d.swots.len() { moved(mut d.swots[i].review_by, today) }
+    for i in 0..d.milestones.len() { moved(mut d.milestones[i].target_date, today) }
+    for i in 0..d.deliverables.len() { moved(mut d.deliverables[i].start, today); moved(mut d.deliverables[i].due, today) }
+    for i in 0..d.cards.len() { moved(mut d.cards[i].due, today) }
+    for i in 0..d.bookings.len() { moved(mut d.bookings[i].from, today); moved(mut d.bookings[i].to, today) }
+    for i in 0..d.entries.len() { d.entries[i].date = at(d.entries[i].date.secs + today) }
+    for i in 0..d.decisions.len() { d.decisions[i].date = at(d.decisions[i].date.secs + today) }
+    let p = write_copy(d, free_name("Maker Shop")?, false)?
+    sid_of(p)
+}
+
+priv const EXAMPLE: str = r#"{
+  "project": {"counters": {"W": 2, "R": 9, "D": 8, "S": 3, "P": 3, "T": 2, "M": 3, "C": 12, "O": 2}, "currency": "EUR", "description": "Let independent makers sell online without platform fees.", "end": 25920000, "focus": {"agreed_at": -604800, "later": [{"kind": "milestone", "sid": "0201"}, {"kind": "deliverable", "sid": "0501"}, {"kind": "requirement", "sid": "0701"}], "next": [{"kind": "requirement", "sid": "0101"}, {"kind": "deliverable", "sid": "0301"}, {"kind": "requirement", "sid": "0501"}], "now": [{"kind": "deliverable", "sid": "0101"}, {"kind": "requirement", "sid": "0301"}, {"kind": "requirement", "sid": "0001"}, {"kind": "deliverable", "sid": "0201"}]}, "name": "Maker Shop", "purpose": {"changed_since_review": false, "in_scope": ["Shops, checkout, payouts in EUR", "Onboarding in EN, NL, FR"], "out_of_scope": ["A marketplace with search", "Shipping labels and logistics"], "reviewed_at": -432000, "reviewed_by": ["0001", "0101", "0201"], "statement": "Independent makers lose 15–25 % of every sale to platform fees and have no say in the rules. Maker Shop gives them a shop they own, with payments that cost less than 3 %, set up in ten minutes."}, "sid": "0001", "start": -7776000, "state": "active", "template": false, "thresholds": {"budget_warn_pct": 0, "due_soon_days": 0, "items_per_person": 0, "load_warn_pct": 0, "pace_weeks": 0, "reminder_days": 0, "risk_margin_days": 0}},
+  "members": [
+    {"about": "Product lead, payments and partners", "capacity_days": 20.0, "cost_center_sid": "0201", "email": "ana@makershop.example", "name": "Ana Lopez", "project_sid": "0001", "rate": 550.0, "rate_unit": "day", "role": "lead", "sid": "0001", "state": "active"},
+    {"about": "Backend, payments bridge", "capacity_days": 20.0, "cost_center_sid": "0001", "email": "ben@makershop.example", "name": "Ben Okafor", "project_sid": "0001", "rate": 550.0, "rate_unit": "day", "role": "member", "sid": "0101", "state": "active"},
+    {"about": "Design and onboarding", "capacity_days": 20.0, "cost_center_sid": "0001", "email": "chloe@makershop.example", "name": "Chloé Martin", "project_sid": "0001", "rate": 500.0, "rate_unit": "day", "role": "member", "sid": "0201", "state": "active"},
+    {"about": "Ops, hosting, support", "capacity_days": 20.0, "cost_center_sid": "0201", "email": "dario@makershop.example", "name": "Dario Rossi", "project_sid": "0001", "rate": 450.0, "rate_unit": "day", "role": "member", "sid": "0301", "state": "active"},
+    {"about": "Legal adviser, 2 days a month", "capacity_days": 2.0, "cost_center_sid": "0201", "email": "eva@law.example", "name": "Eva Jansen", "project_sid": "0001", "rate": 900.0, "rate_unit": "day", "role": "viewer", "sid": "0401", "state": "invited"}
+  ],
+  "beneficiaries": [
+    {"evidence": "40 interviews, Oct", "need": "Sell online without 15 % platform fees", "position": 0, "project_sid": "0001", "sid": "0001", "who": "Independent makers"},
+    {"evidence": "Checkout drop-off data", "need": "Pay in their own currency", "position": 1, "project_sid": "0001", "sid": "0101", "who": "Their customers"},
+    {"evidence": "2 letters of intent", "need": "One shared shop window", "position": 2, "project_sid": "0001", "sid": "0201", "who": "Local craft guilds"}
+  ],
+  "measures": [
+    {"by": 25920000, "code": "P1", "current": "0", "name": "Paying shops", "position": 0, "project_sid": "0001", "sid": "0001", "target": "100"},
+    {"by": 12096000, "code": "P2", "current": "25 min", "name": "Shop set-up time", "position": 1, "project_sid": "0001", "sid": "0101", "target": "< 10 min"},
+    {"by": 12096000, "code": "P3", "name": "Fees paid by a maker", "position": 2, "project_sid": "0001", "sid": "0201", "target": "< 3 %"}
+  ],
+  "swots": [
+    {"code": "S1", "impact": 0, "kind": "strength", "likelihood": 0, "owner_sid": "0001", "position": 0, "project_sid": "0001", "response": "build_on", "response_note": "Keep the bridge ours; it is the fee advantage.", "review_by": 4320000, "sid": "0001", "state": "open", "title": "Own payment stack"},
+    {"code": "S2", "impact": 0, "kind": "strength", "likelihood": 0, "owner_sid": "0201", "position": 1, "project_sid": "0001", "response": "build_on", "review_by": 4320000, "sid": "0101", "state": "open", "title": "Designers with maker roots"},
+    {"code": "S3", "impact": 0, "kind": "strength", "likelihood": 0, "owner_sid": "0301", "position": 2, "project_sid": "0001", "response": "none", "review_by": 4320000, "sid": "0201", "state": "open", "title": "Low running costs"},
+    {"code": "W1", "impact": 4, "kind": "weakness", "likelihood": 4, "owner_sid": "0001", "position": 3, "project_sid": "0001", "response": "mitigate", "response_note": "Book a freelancer for M2 if Ben stays above capacity.", "review_by": 4320000, "sid": "0301", "state": "open", "title": "Only two developers"},
+    {"code": "W2", "impact": 3, "kind": "weakness", "likelihood": 3, "owner_sid": "0301", "position": 4, "project_sid": "0001", "response": "none", "review_by": 4320000, "sid": "0401", "state": "open", "title": "No support desk yet"},
+    {"code": "O1", "impact": 0, "kind": "opportunity", "likelihood": 0, "owner_sid": "0001", "position": 5, "project_sid": "0001", "response": "exploit", "response_note": "Launch before the spring fair season.", "review_by": 4320000, "sid": "0501", "state": "open", "title": "Makers leaving big platforms over fees"},
+    {"code": "O2", "impact": 0, "kind": "opportunity", "likelihood": 0, "owner_sid": "0001", "position": 6, "project_sid": "0001", "response": "exploit", "review_by": 4320000, "sid": "0601", "state": "open", "title": "EU rules favour small sellers"},
+    {"code": "T1", "impact": 4, "kind": "threat", "likelihood": 3, "owner_sid": "0001", "position": 7, "project_sid": "0001", "response": "mitigate", "response_note": "Offer SEPA and instant bank payments next to cards, so the average fee stays under 3 %.", "review_by": 4320000, "sid": "0701", "state": "open", "title": "Card fees rising in 2027"},
+    {"code": "T2", "impact": 2, "kind": "threat", "likelihood": 4, "owner_sid": "0001", "position": 8, "project_sid": "0001", "response": "none", "review_by": 4320000, "sid": "0801", "state": "open", "title": "Big platform cuts fees to 8 %"}
+  ],
+  "milestones": [
+    {"budget": 105000.0, "code": "M1", "description": "20 invited makers run real shops.", "kind": "release", "owner_sid": "0001", "project_sid": "0001", "sid": "0001", "state": "in_progress", "target_date": 5875200, "title": "Private beta"},
+    {"budget": 30000.0, "code": "M2", "description": "Anyone can open a shop.", "kind": "launch", "owner_sid": "0001", "project_sid": "0001", "sid": "0101", "state": "planned", "target_date": 12182400, "title": "Public launch"},
+    {"budget": 35000.0, "code": "M3", "kind": "gate", "owner_sid": "0001", "project_sid": "0001", "sid": "0201", "state": "planned", "target_date": 26697600, "title": "100 paying shops"}
+  ],
+  "requirements": [
+    {"code": "R1", "criteria": [{"accepted": true, "text": "A buyer sees prices in EUR or USD, picked from their country"}, {"accepted": true, "text": "The maker is always paid out in EUR"}, {"accepted": false, "text": "Refunds work in both currencies"}, {"accepted": false, "text": "Exchange rates are never older than 24 hours"}], "kind": "function", "owner_sid": "0101", "priority": "must", "project_sid": "0001", "sid": "0001", "state": "open", "title": "Checkout in EUR and USD"},
+    {"code": "R2", "criteria": [{"accepted": false, "text": "A new maker opens a shop in under 10 minutes in a timed test"}], "kind": "quality", "owner_sid": "0201", "priority": "must", "project_sid": "0001", "sid": "0101", "state": "open", "title": "Shop set-up under 10 minutes"},
+    {"code": "R3", "criteria": [{"accepted": true, "text": "Data processing register written"}, {"accepted": true, "text": "Export and delete of buyer data"}], "kind": "legal", "owner_sid": "0001", "priority": "must", "project_sid": "0001", "sid": "0201", "state": "open", "title": "GDPR-compliant data handling"},
+    {"code": "R4", "criteria": [{"accepted": false, "text": "Contract signed by both sides"}], "kind": "business", "owner_sid": "0001", "priority": "must", "project_sid": "0001", "sid": "0301", "state": "open", "title": "Payment provider contract signed"},
+    {"code": "R5", "kind": "function", "owner_sid": "0201", "priority": "should", "project_sid": "0001", "sid": "0401", "state": "open", "title": "Onboarding help in 3 languages"},
+    {"code": "R6", "kind": "people", "owner_sid": "0301", "priority": "should", "project_sid": "0001", "sid": "0501", "state": "open", "title": "Support desk staffed"},
+    {"code": "R7", "kind": "quality", "owner_sid": "0301", "priority": "must", "project_sid": "0001", "sid": "0601", "state": "open", "title": "99.5 % uptime"},
+    {"code": "R8", "kind": "function", "owner_sid": "0101", "priority": "could", "project_sid": "0001", "sid": "0701", "state": "open", "title": "Partner referral flow"},
+    {"code": "R9", "criteria": [{"accepted": true, "text": "Venue booked for launch day"}], "kind": "place", "owner_sid": "0301", "priority": "should", "project_sid": "0001", "sid": "0801", "state": "open", "title": "Launch event venue"}
+  ],
+  "deliverables": [
+    {"checklist": [{"done": true, "text": "Shop editor"}, {"done": true, "text": "Product pages"}, {"done": true, "text": "Checkout"}, {"done": false, "text": "Payouts"}, {"done": true, "text": "Theme picker"}, {"done": false, "text": "Order list"}], "code": "D1", "due": 5184000, "kind": "release", "owner_sid": "0101", "project_sid": "0001", "sid": "0001", "start": -6912000, "state": "in_progress", "title": "Shop app 1.0", "version": "1.0"},
+    {"checklist": [{"done": true, "text": "Card payments"}, {"done": true, "text": "SEPA mandates"}, {"done": false, "text": "Refunds"}, {"done": true, "text": "Webhooks"}, {"done": false, "text": "Rate cache"}, {"done": false, "text": "Payout report"}], "code": "D2", "due": 4838400, "kind": "release", "owner_sid": "0101", "project_sid": "0001", "sid": "0101", "start": -6912000, "state": "in_progress", "title": "Payments bridge 0.9", "version": "0.9"},
+    {"checklist": [{"done": true, "text": "Outline"}, {"done": true, "text": "Screenshots"}, {"done": false, "text": "NL translation"}], "code": "D3", "due": -432000, "kind": "document", "owner_sid": "0201", "project_sid": "0001", "sid": "0201", "start": -3456000, "state": "in_progress", "title": "Onboarding guide draft"},
+    {"code": "D4", "due": 11664000, "kind": "website", "owner_sid": "0201", "project_sid": "0001", "sid": "0301", "start": 6048000, "state": "planned", "title": "Launch website"},
+    {"code": "D5", "due": 10972800, "kind": "release", "owner_sid": "0101", "project_sid": "0001", "sid": "0401", "start": 6048000, "state": "planned", "title": "Shop app 1.1", "version": "1.1"},
+    {"code": "D6", "due": 25401600, "kind": "service", "owner_sid": "0001", "project_sid": "0001", "sid": "0501", "start": 13824000, "state": "planned", "title": "Partner programme"},
+    {"checklist": [{"done": true, "text": "Term sheet"}, {"done": true, "text": "Legal review"}, {"done": false, "text": "Pricing annex"}, {"done": false, "text": "Signature"}, {"done": false, "text": "Sandbox access"}], "code": "D7", "due": 8294400, "kind": "contract", "owner_sid": "0001", "project_sid": "0001", "sid": "0601", "start": -864000, "state": "in_progress", "title": "Signed payment contract"},
+    {"code": "D8", "due": 24192000, "kind": "service", "owner_sid": "0301", "project_sid": "0001", "sid": "0701", "start": 17280000, "state": "planned", "title": "Hosting setup"}
+  ],
+  "boards": [
+    {"columns": [{"done": false, "name": "Backlog", "wip_limit": 0}, {"done": false, "name": "This week", "wip_limit": 0}, {"done": false, "name": "Doing", "wip_limit": 3}, {"done": false, "name": "Review", "wip_limit": 0}, {"done": true, "name": "Done", "wip_limit": 0}], "follow_foundry": true, "name": "Launch board", "position": 0, "project_sid": "0001", "sid": "0001"},
+    {"columns": [{"done": false, "name": "Backlog", "wip_limit": 0}, {"done": false, "name": "This week", "wip_limit": 0}, {"done": false, "name": "Doing", "wip_limit": 3}, {"done": false, "name": "Review", "wip_limit": 0}, {"done": true, "name": "Done", "wip_limit": 0}], "follow_foundry": true, "name": "Design board", "position": 1, "project_sid": "0001", "sid": "0101"}
+  ],
+  "cards": [
+    {"archived": false, "board_sid": "0001", "code": "C1", "column": "Backlog", "owner_sid": "0201", "position": 0.0, "project_sid": "0001", "sid": "0001", "title": "Write refund FAQ"},
+    {"archived": false, "board_sid": "0001", "code": "C2", "column": "Backlog", "owner_sid": "0301", "position": 1.0, "project_sid": "0001", "sid": "0101", "title": "Pick a support tool"},
+    {"archived": false, "board_sid": "0001", "code": "C3", "column": "Backlog", "owner_sid": "0201", "position": 2.0, "project_sid": "0001", "sid": "0201", "title": "Translate guide to NL"},
+    {"archived": false, "board_sid": "0001", "code": "C4", "column": "This week", "due": 432000, "owner_sid": "0001", "position": 3.0, "project_sid": "0001", "sid": "0301", "title": "Sign the provider contract"},
+    {"archived": false, "board_sid": "0001", "code": "C5", "column": "This week", "due": -259200, "owner_sid": "0201", "position": 4.0, "project_sid": "0001", "sid": "0401", "title": "Pricing page copy"},
+    {"archived": false, "board_sid": "0001", "code": "C6", "column": "Doing", "due": 777600, "owner_sid": "0101", "position": 5.0, "project_sid": "0001", "sid": "0501", "title": "SEPA mandate flow"},
+    {"archived": false, "board_sid": "0001", "code": "C7", "column": "Doing", "due": 950400, "owner_sid": "0201", "position": 6.0, "project_sid": "0001", "sid": "0601", "title": "Currency switcher"},
+    {"archived": false, "board_sid": "0001", "code": "C8", "column": "Doing", "due": 1123200, "owner_sid": "0301", "position": 7.0, "project_sid": "0001", "sid": "0701", "title": "Load test checkout"},
+    {"archived": false, "board_sid": "0001", "code": "C9", "column": "Doing", "due": 1296000, "owner_sid": "0001", "position": 8.0, "project_sid": "0001", "sid": "0801", "title": "Beta invite list"},
+    {"archived": false, "board_sid": "0001", "code": "C10", "column": "Review", "due": -432000, "owner_sid": "0201", "position": 9.0, "project_sid": "0001", "sid": "0901", "title": "Onboarding guide review"},
+    {"archived": false, "board_sid": "0001", "code": "C11", "column": "Done", "owner_sid": "0001", "position": 10.0, "project_sid": "0001", "sid": "0a01", "title": "GDPR review"},
+    {"archived": false, "board_sid": "0001", "code": "C12", "column": "Done", "owner_sid": "0201", "position": 11.0, "project_sid": "0001", "sid": "0b01", "title": "Shop theme picker"}
+  ],
+  "resources": [
+    {"address": "Ghent", "capacity": 120.0, "capacity_unit": "people", "cost_center_sid": "0101", "kind": "place", "name": "Launch venue Ghent", "project_sid": "0001", "rate": 1800.0, "rate_unit": "day", "sid": "r0001"},
+    {"capacity": 4.0, "capacity_unit": "desks", "cost_center_sid": "0201", "kind": "place", "name": "Co-working desks", "project_sid": "0001", "rate": 900.0, "rate_unit": "month", "sid": "r0101"},
+    {"capacity": 3.0, "capacity_unit": "units", "cost_center_sid": "0001", "kind": "equipment", "name": "Test card readers", "project_sid": "0001", "rate": 240.0, "rate_unit": "one_time", "sid": "r0201"},
+    {"cost_center_sid": "0201", "description": "1.4 % + €0.25 per sale", "kind": "service", "name": "Payment provider", "project_sid": "0001", "rate": 1.4, "rate_unit": "percent", "sid": "r0301"},
+    {"capacity": 3.0, "capacity_unit": "nodes", "cost_center_sid": "0201", "kind": "service", "name": "Hosting, 3 nodes", "project_sid": "0001", "rate": 310.0, "rate_unit": "month", "sid": "r0401"}
+  ],
+  "bookings": [
+    {"amount": 18.0, "from": 0, "item_kind": "deliverable", "item_sid": "0101", "project_sid": "0001", "sid": "0001", "target": "member", "target_sid": "0101", "to": 2592000, "unit": "day"},
+    {"amount": 8.0, "from": 0, "item_kind": "deliverable", "item_sid": "0001", "project_sid": "0001", "sid": "0101", "target": "member", "target_sid": "0101", "to": 2592000, "unit": "day"},
+    {"amount": 12.0, "from": 0, "item_kind": "deliverable", "item_sid": "0001", "project_sid": "0001", "sid": "0201", "target": "member", "target_sid": "0201", "to": 2592000, "unit": "day"},
+    {"amount": 5.0, "from": 0, "item_kind": "deliverable", "item_sid": "0201", "project_sid": "0001", "sid": "0301", "target": "member", "target_sid": "0201", "to": 2592000, "unit": "day"},
+    {"amount": 12.0, "from": 0, "item_kind": "milestone", "item_sid": "0001", "project_sid": "0001", "sid": "0401", "target": "member", "target_sid": "0001", "to": 2592000, "unit": "day"},
+    {"amount": 8.0, "from": 0, "item_kind": "deliverable", "item_sid": "0701", "project_sid": "0001", "sid": "0501", "target": "member", "target_sid": "0301", "to": 2592000, "unit": "day"},
+    {"amount": 1.0, "from": 12096000, "item_kind": "milestone", "item_sid": "0101", "project_sid": "0001", "sid": "0601", "target": "resource", "target_sid": "r0001", "to": 12182400, "unit": "day"},
+    {"amount": 3.0, "from": -2592000, "item_kind": "milestone", "item_sid": "0001", "project_sid": "0001", "sid": "0701", "target": "resource", "target_sid": "r0101", "to": 7776000, "unit": "month"},
+    {"amount": 3.0, "from": -1728000, "item_kind": "deliverable", "item_sid": "0101", "project_sid": "0001", "sid": "0801", "target": "resource", "target_sid": "r0201", "to": 5184000, "unit": "unit"},
+    {"amount": 2.0, "from": 17280000, "item_kind": "deliverable", "item_sid": "0701", "project_sid": "0001", "sid": "0901", "target": "resource", "target_sid": "r0401", "to": 22464000, "unit": "month"}
+  ],
+  "cost_centers": [
+    {"budget": 80000.0, "kind": "department", "name": "Development", "project_sid": "0001", "sid": "0001"},
+    {"budget": 18000.0, "kind": "department", "name": "Marketing", "project_sid": "0001", "sid": "0101"},
+    {"budget": 25000.0, "kind": "department", "name": "Operations", "project_sid": "0001", "sid": "0201"}
+  ],
+  "revenue_centers": [
+    {"expected": 96000.0, "kind": "product", "name": "Shop subscriptions", "project_sid": "0001", "sid": "0001"},
+    {"expected": 44000.0, "kind": "product", "name": "Transaction fees", "project_sid": "0001", "sid": "0101"}
+  ],
+  "entries": [
+    {"amount": 11000.0, "center_sid": "0001", "date": -6912000, "for_kind": "deliverable", "for_sid": "0101", "kind": "cost", "project_sid": "0001", "sid": "0001", "source": "manual", "state": "done", "title": "Ben, September"},
+    {"amount": 10000.0, "center_sid": "0001", "date": -6912000, "for_kind": "deliverable", "for_sid": "0001", "kind": "cost", "project_sid": "0001", "sid": "0101", "source": "manual", "state": "done", "title": "Chloé, September"},
+    {"amount": 11000.0, "center_sid": "0001", "date": -4320000, "for_kind": "deliverable", "for_sid": "0001", "kind": "cost", "project_sid": "0001", "sid": "0201", "source": "manual", "state": "done", "title": "Ben, October"},
+    {"amount": 10000.0, "center_sid": "0001", "date": -4320000, "for_kind": "deliverable", "for_sid": "0001", "kind": "cost", "project_sid": "0001", "sid": "0301", "source": "manual", "state": "done", "title": "Chloé, October"},
+    {"amount": 9900.0, "center_sid": "0001", "date": -1728000, "for_kind": "deliverable", "for_sid": "0101", "kind": "cost", "project_sid": "0001", "sid": "0401", "source": "manual", "state": "done", "title": "Ben, November"},
+    {"amount": 10100.0, "center_sid": "0001", "date": -1728000, "for_kind": "deliverable", "for_sid": "0201", "kind": "cost", "project_sid": "0001", "sid": "0501", "source": "manual", "state": "done", "title": "Chloé, November"},
+    {"amount": 6500.0, "center_sid": "0101", "date": -5184000, "for_kind": "milestone", "for_sid": "0001", "kind": "cost", "project_sid": "0001", "sid": "0601", "source": "manual", "state": "done", "title": "Maker fair stand"},
+    {"amount": 11700.0, "center_sid": "0101", "date": -2592000, "for_kind": "milestone", "for_sid": "0001", "kind": "cost", "project_sid": "0001", "sid": "0701", "source": "manual", "state": "done", "title": "Ads, beta sign-up campaign"},
+    {"amount": 3200.0, "center_sid": "0101", "date": -259200, "for_kind": "milestone", "for_sid": "0001", "kind": "cost", "project_sid": "0001", "sid": "0801", "source": "manual", "state": "done", "title": "Ads, maker fair campaign"},
+    {"amount": 4000.0, "center_sid": "0201", "date": -864000, "for_kind": "swot", "for_sid": "0701", "kind": "cost", "project_sid": "0001", "sid": "0901", "source": "manual", "state": "done", "title": "Legal review, T1"},
+    {"amount": 5000.0, "center_sid": "0201", "date": -432000, "for_kind": "deliverable", "for_sid": "0701", "kind": "cost", "project_sid": "0001", "sid": "0a01", "source": "manual", "state": "done", "title": "Hosting, test nodes"},
+    {"amount": 3400.0, "center_sid": "0101", "date": 432000, "for_kind": "deliverable", "for_sid": "0201", "kind": "cost", "project_sid": "0001", "sid": "0b01", "source": "manual", "state": "committed", "title": "Translation agency (NL, FR)"},
+    {"amount": 12000.0, "center_sid": "0001", "date": 864000, "for_kind": "milestone", "for_sid": "0001", "kind": "cost", "project_sid": "0001", "sid": "0c01", "source": "manual", "state": "committed", "title": "Freelance backend, 2 weeks"},
+    {"amount": 2800.0, "center_sid": "0201", "date": 1728000, "for_kind": "deliverable", "for_sid": "0701", "kind": "cost", "project_sid": "0001", "sid": "0d01", "source": "manual", "state": "committed", "title": "Hosting, December"},
+    {"amount": 600.0, "center_sid": "0001", "date": 6480000, "for_kind": "milestone", "for_sid": "0001", "kind": "revenue", "project_sid": "0001", "sid": "0e01", "source": "manual", "state": "planned", "title": "Beta shop fees, first month"},
+    {"amount": 9900.0, "booking_sid": "0001", "center_sid": "0001", "date": 0, "for_kind": "deliverable", "for_sid": "0101", "kind": "cost", "project_sid": "0001", "resource_sid": "0101", "sid": "0f01", "source": "booking", "state": "planned", "title": "Ben Okafor, 18 day on D2 Payments bridge 0.9"},
+    {"amount": 4400.0, "booking_sid": "0101", "center_sid": "0001", "date": 0, "for_kind": "deliverable", "for_sid": "0001", "kind": "cost", "project_sid": "0001", "resource_sid": "0101", "sid": "0g01", "source": "booking", "state": "planned", "title": "Ben Okafor, 8 day on D1 Shop app 1.0"},
+    {"amount": 6000.0, "booking_sid": "0201", "center_sid": "0001", "date": 0, "for_kind": "deliverable", "for_sid": "0001", "kind": "cost", "project_sid": "0001", "resource_sid": "0201", "sid": "0h01", "source": "booking", "state": "planned", "title": "Chloé Martin, 12 day on D1 Shop app 1.0"},
+    {"amount": 2500.0, "booking_sid": "0301", "center_sid": "0001", "date": 0, "for_kind": "deliverable", "for_sid": "0201", "kind": "cost", "project_sid": "0001", "resource_sid": "0201", "sid": "0i01", "source": "booking", "state": "planned", "title": "Chloé Martin, 5 day on D3 Onboarding guide draft"},
+    {"amount": 6600.0, "booking_sid": "0401", "center_sid": "0201", "date": 0, "for_kind": "milestone", "for_sid": "0001", "kind": "cost", "project_sid": "0001", "resource_sid": "0001", "sid": "0j01", "source": "booking", "state": "planned", "title": "Ana Lopez, 12 day on M1 Private beta"},
+    {"amount": 3600.0, "booking_sid": "0501", "center_sid": "0201", "date": 0, "for_kind": "deliverable", "for_sid": "0701", "kind": "cost", "project_sid": "0001", "resource_sid": "0301", "sid": "0k01", "source": "booking", "state": "planned", "title": "Dario Rossi, 8 day on D8 Hosting setup"},
+    {"amount": 1800.0, "booking_sid": "0601", "center_sid": "0101", "date": 12096000, "for_kind": "milestone", "for_sid": "0101", "kind": "cost", "project_sid": "0001", "resource_sid": "r0001", "sid": "0l01", "source": "booking", "state": "planned", "title": "Launch venue Ghent, 1 day on M2 Public launch"},
+    {"amount": 2700.0, "booking_sid": "0701", "center_sid": "0201", "date": -2592000, "for_kind": "milestone", "for_sid": "0001", "kind": "cost", "project_sid": "0001", "resource_sid": "r0101", "sid": "0m01", "source": "booking", "state": "planned", "title": "Co-working desks, 3 month on M1 Private beta"},
+    {"amount": 720.0, "booking_sid": "0801", "center_sid": "0001", "date": -1728000, "for_kind": "deliverable", "for_sid": "0101", "kind": "cost", "project_sid": "0001", "resource_sid": "r0201", "sid": "0n01", "source": "booking", "state": "planned", "title": "Test card readers, 3 unit on D2 Payments bridge 0.9"},
+    {"amount": 620.0, "booking_sid": "0901", "center_sid": "0201", "date": 17280000, "for_kind": "deliverable", "for_sid": "0701", "kind": "cost", "project_sid": "0001", "resource_sid": "r0401", "sid": "0o01", "source": "booking", "state": "planned", "title": "Hosting, 3 nodes, 2 month on D8 Hosting setup"}
+  ],
+  "currency_rates": [
+    {"code": "USD", "name": "US dollar", "project_sid": "0001", "rate": 1.08, "sid": "0001"}
+  ],
+  "code_links": [
+    {"issue": 0, "item_kind": "deliverable", "item_sid": "0001", "note": "the shop web app", "project_sid": "0001", "repo": "shop_app", "sid": "0001"},
+    {"issue": 0, "item_kind": "deliverable", "item_sid": "0101", "note": "the payments bridge", "project_sid": "0001", "repo": "pay_bridge", "sid": "0101"},
+    {"issue": 0, "item_kind": "deliverable", "item_sid": "0201", "note": "guides and specs", "project_sid": "0001", "repo": "shop_docs", "sid": "0201"},
+    {"issue": 0, "item_kind": "requirement", "item_sid": "0001", "note": "spec", "path": "specs/checkout_currencies.md", "project_sid": "0001", "repo": "shop_docs", "sid": "0301"}
+  ],
+  "links": [
+    {"from_kind": "milestone", "from_sid": "0101", "project_sid": "0001", "rel": "proves", "sid": "0001", "to_kind": "measure", "to_sid": "0101"},
+    {"from_kind": "milestone", "from_sid": "0101", "project_sid": "0001", "rel": "proves", "sid": "0101", "to_kind": "measure", "to_sid": "0201"},
+    {"from_kind": "milestone", "from_sid": "0201", "project_sid": "0001", "rel": "proves", "sid": "0201", "to_kind": "measure", "to_sid": "0001"},
+    {"from_kind": "swot", "from_sid": "0001", "project_sid": "0001", "rel": "addressed_by", "sid": "0301", "to_kind": "deliverable", "to_sid": "0101"},
+    {"from_kind": "swot", "from_sid": "0301", "project_sid": "0001", "rel": "addressed_by", "sid": "0401", "to_kind": "milestone", "to_sid": "0001"},
+    {"from_kind": "swot", "from_sid": "0501", "project_sid": "0001", "rel": "addressed_by", "sid": "0501", "to_kind": "milestone", "to_sid": "0101"},
+    {"from_kind": "swot", "from_sid": "0601", "project_sid": "0001", "rel": "addressed_by", "sid": "0601", "to_kind": "requirement", "to_sid": "0201"},
+    {"from_kind": "swot", "from_sid": "0701", "project_sid": "0001", "rel": "addressed_by", "sid": "0701", "to_kind": "requirement", "to_sid": "0301"},
+    {"from_kind": "swot", "from_sid": "0701", "project_sid": "0001", "rel": "addressed_by", "sid": "0801", "to_kind": "deliverable", "to_sid": "0101"},
+    {"from_kind": "milestone", "from_sid": "0001", "project_sid": "0001", "rel": "needs", "sid": "0901", "to_kind": "requirement", "to_sid": "0001"},
+    {"from_kind": "milestone", "from_sid": "0001", "project_sid": "0001", "rel": "needs", "sid": "0a01", "to_kind": "requirement", "to_sid": "0301"},
+    {"from_kind": "milestone", "from_sid": "0101", "project_sid": "0001", "rel": "needs", "sid": "0b01", "to_kind": "requirement", "to_sid": "0001"},
+    {"from_kind": "milestone", "from_sid": "0101", "project_sid": "0001", "rel": "needs", "sid": "0c01", "to_kind": "requirement", "to_sid": "0101"},
+    {"from_kind": "milestone", "from_sid": "0101", "project_sid": "0001", "rel": "needs", "sid": "0d01", "to_kind": "requirement", "to_sid": "0201"},
+    {"from_kind": "milestone", "from_sid": "0101", "project_sid": "0001", "rel": "needs", "sid": "0e01", "to_kind": "requirement", "to_sid": "0401"},
+    {"from_kind": "milestone", "from_sid": "0101", "project_sid": "0001", "rel": "needs", "sid": "0f01", "to_kind": "requirement", "to_sid": "0501"},
+    {"from_kind": "milestone", "from_sid": "0101", "project_sid": "0001", "rel": "needs", "sid": "0g01", "to_kind": "requirement", "to_sid": "0801"},
+    {"from_kind": "milestone", "from_sid": "0201", "project_sid": "0001", "rel": "needs", "sid": "0h01", "to_kind": "requirement", "to_sid": "0601"},
+    {"from_kind": "milestone", "from_sid": "0201", "project_sid": "0001", "rel": "needs", "sid": "0i01", "to_kind": "requirement", "to_sid": "0701"},
+    {"from_kind": "requirement", "from_sid": "0001", "project_sid": "0001", "rel": "met_by", "sid": "0j01", "to_kind": "deliverable", "to_sid": "0001"},
+    {"from_kind": "requirement", "from_sid": "0001", "project_sid": "0001", "rel": "met_by", "sid": "0k01", "to_kind": "deliverable", "to_sid": "0101"},
+    {"from_kind": "requirement", "from_sid": "0101", "project_sid": "0001", "rel": "met_by", "sid": "0l01", "to_kind": "deliverable", "to_sid": "0401"},
+    {"from_kind": "requirement", "from_sid": "0201", "project_sid": "0001", "rel": "met_by", "sid": "0m01", "to_kind": "deliverable", "to_sid": "0401"},
+    {"from_kind": "requirement", "from_sid": "0301", "project_sid": "0001", "rel": "met_by", "sid": "0n01", "to_kind": "deliverable", "to_sid": "0601"},
+    {"from_kind": "requirement", "from_sid": "0601", "project_sid": "0001", "rel": "met_by", "sid": "0o01", "to_kind": "deliverable", "to_sid": "0701"},
+    {"from_kind": "requirement", "from_sid": "0701", "project_sid": "0001", "rel": "met_by", "sid": "0p01", "to_kind": "deliverable", "to_sid": "0501"},
+    {"from_kind": "deliverable", "from_sid": "0001", "project_sid": "0001", "rel": "ships_in", "sid": "0q01", "to_kind": "milestone", "to_sid": "0001"},
+    {"from_kind": "deliverable", "from_sid": "0101", "project_sid": "0001", "rel": "ships_in", "sid": "0r01", "to_kind": "milestone", "to_sid": "0001"},
+    {"from_kind": "deliverable", "from_sid": "0201", "project_sid": "0001", "rel": "ships_in", "sid": "0s01", "to_kind": "milestone", "to_sid": "0001"},
+    {"from_kind": "deliverable", "from_sid": "0601", "project_sid": "0001", "rel": "ships_in", "sid": "0t01", "to_kind": "milestone", "to_sid": "0001"},
+    {"from_kind": "deliverable", "from_sid": "0301", "project_sid": "0001", "rel": "ships_in", "sid": "0u01", "to_kind": "milestone", "to_sid": "0101"},
+    {"from_kind": "deliverable", "from_sid": "0401", "project_sid": "0001", "rel": "ships_in", "sid": "0v01", "to_kind": "milestone", "to_sid": "0101"},
+    {"from_kind": "deliverable", "from_sid": "0501", "project_sid": "0001", "rel": "ships_in", "sid": "0w01", "to_kind": "milestone", "to_sid": "0201"},
+    {"from_kind": "deliverable", "from_sid": "0701", "project_sid": "0001", "rel": "ships_in", "sid": "0x01", "to_kind": "milestone", "to_sid": "0201"},
+    {"from_kind": "requirement", "from_sid": "0801", "project_sid": "0001", "rel": "met_by", "sid": "0y01", "to_kind": "resource", "to_sid": "r0001"},
+    {"from_kind": "card", "from_sid": "0001", "project_sid": "0001", "rel": "about", "sid": "0z01", "to_kind": "requirement", "to_sid": "0401"},
+    {"from_kind": "card", "from_sid": "0101", "project_sid": "0001", "rel": "about", "sid": "1001", "to_kind": "requirement", "to_sid": "0501"},
+    {"from_kind": "card", "from_sid": "0201", "project_sid": "0001", "rel": "about", "sid": "1101", "to_kind": "deliverable", "to_sid": "0201"},
+    {"from_kind": "card", "from_sid": "0301", "project_sid": "0001", "rel": "about", "sid": "1201", "to_kind": "requirement", "to_sid": "0301"},
+    {"from_kind": "card", "from_sid": "0301", "project_sid": "0001", "rel": "about", "sid": "1301", "to_kind": "deliverable", "to_sid": "0601"},
+    {"from_kind": "card", "from_sid": "0401", "project_sid": "0001", "rel": "about", "sid": "1401", "to_kind": "deliverable", "to_sid": "0301"},
+    {"from_kind": "card", "from_sid": "0501", "project_sid": "0001", "rel": "about", "sid": "1501", "to_kind": "deliverable", "to_sid": "0101"},
+    {"from_kind": "card", "from_sid": "0501", "project_sid": "0001", "rel": "about", "sid": "1601", "to_kind": "requirement", "to_sid": "0001"},
+    {"from_kind": "card", "from_sid": "0601", "project_sid": "0001", "rel": "about", "sid": "1701", "to_kind": "requirement", "to_sid": "0001"},
+    {"from_kind": "card", "from_sid": "0601", "project_sid": "0001", "rel": "about", "sid": "1801", "to_kind": "deliverable", "to_sid": "0001"},
+    {"from_kind": "card", "from_sid": "0701", "project_sid": "0001", "rel": "about", "sid": "1901", "to_kind": "deliverable", "to_sid": "0001"},
+    {"from_kind": "card", "from_sid": "0801", "project_sid": "0001", "rel": "about", "sid": "1a01", "to_kind": "milestone", "to_sid": "0001"},
+    {"from_kind": "card", "from_sid": "0901", "project_sid": "0001", "rel": "about", "sid": "1b01", "to_kind": "deliverable", "to_sid": "0201"},
+    {"from_kind": "card", "from_sid": "0a01", "project_sid": "0001", "rel": "about", "sid": "1c01", "to_kind": "requirement", "to_sid": "0201"},
+    {"from_kind": "card", "from_sid": "0b01", "project_sid": "0001", "rel": "about", "sid": "1d01", "to_kind": "deliverable", "to_sid": "0001"}
+  ],
+  "notes": [
+    {"author_sid": "0101", "body": "SEPA mandate flow is in pay_bridge #41, needs two more weeks.", "item_kind": "swot", "item_sid": "0701", "project_sid": "0001", "sid": "0001"}
+  ],
+  "decisions": [
+    {"about": [{"kind": "milestone", "sid": "0001"}], "by": ["0001", "0201"], "date": -3024000, "kind": "scope", "project_sid": "0001", "sid": "0001", "title": "Private beta with 20 invited makers"},
+    {"about": [{"kind": "cost_center", "sid": "0201"}], "by": ["0001"], "date": -1814400, "kind": "budget", "project_sid": "0001", "sid": "0101", "title": "+€10k budget for the legal review"},
+    {"about": [{"kind": "milestone", "sid": "0101"}], "by": ["0001", "0201"], "date": -1209600, "kind": "scope", "project_sid": "0001", "sid": "0201", "title": "Marketplace search moves out of M2"},
+    {"about": [{"kind": "deliverable", "sid": "0101"}, {"kind": "deliverable", "sid": "0001"}], "by": ["0001", "0101", "0201", "0301"], "date": -604800, "kind": "focus", "project_sid": "0001", "sid": "0301", "title": "Payments bridge comes before shop themes"}
+  ]
+}"#

@@ -1,0 +1,63 @@
+O:
+format  = "hero.intent/1"
+level   = "domain"
+module  = "hero_planner"
+domain  = "report"
+summary = "Project reports: weekly, status and full, built as Markdown, PDF, DOCX and HTML ebook."
+source_hash = "sha256:e9cba9faab944abb63478c8b89f007ce0e50e1e5a607832c37dee3d651c5f4fa"
+
+purposes = [
+  "generate the weekly report for project Alpha",
+  "build the status report as PDF and DOCX",
+  "create a full report with all formats",
+  "export the report to markdown",
+  "how do I get the report in PDF?",
+  "can I download the report as DOCX?",
+  "is there a way to generate a full report?",
+  "report generation is taking too long",
+  "pdf report is missing from the output",
+  "no report files were created",
+  "need the report for the client meeting",
+  "want to archive the project report",
+  "financial data is missing from the full report",
+  "PDF report has wrong margins",
+  "run report build now",
+  "produce the report files",
+  "compile report for project Epsilon",
+  "schedule report generation for project Zeta",
+  "script to generate the weekly report",
+  "automated report build in CI pipeline",
+]
+
+[[method]]
+name    = "report_markdown"
+summary = "The report as Markdown, fast"
+purposes = [
+  "give me the weekly report as markdown",
+  "how do I get the markdown of the status report?",
+  "the markdown report is outdated",
+  "preview the weekly report for project Beta",
+  "get the status report as text for project Delta",
+]
+
+[[method]]
+name    = "report_build"
+summary = "Md + PDF + DOCX + ebook"
+purposes = [
+  "build the full report for project Theta",
+  "create the report in all formats for project Iota",
+  "the report build crashed on project Epsilon",
+  "rebuild the report for project Kappa",
+  "run report build for project Gamma full report",
+]
+
+[[method]]
+name    = "report_download"
+summary = "Abs path under $PATH_VAR/hero_planner/reports/<vault>"
+purposes = [
+  "download the PDF of the weekly report",
+  "how do I retrieve the report file content?",
+  "the report file cannot be found",
+  "I need the raw content of the report",
+  "fetch report artifact from absolute path",
+]

@@ -1,0 +1,25 @@
+/// The rules of `project` that its schema cannot say. This file is yours: `oschema` made it once.
+///
+/// `fn before(was: Option<Self>, mut x: Self) fails { rpcbin.Fault }` looks at a row before it is
+/// written: it refuses the row, or puts it right. `fn same(x: Self) -> Vec<store.Cell>` says which
+/// values make two rows the same one. Without them a type has only the rules of the schema.
+namespace planner.project
+
+impl store.Rules for Beneficiary {}
+impl store.Rules for Decision {}
+impl store.Rules for FocusSession {}
+impl store.Rules for Measure {}
+impl store.Rules for Member {}
+impl store.Rules for Project {
+    /// The screen sends the whole row as it loaded it. What only the planner's own methods may write
+    /// is taken from the stored row: the code counters, the agreed focus, and who reviewed the purpose.
+    fn sent(was: Self, mut x: Self) {
+        x.counters = was.counters.clone()
+        x.focus = was.focus.clone()
+        let (old, new) = (was.purpose.clone(), x.purpose.clone())
+        let same_text = old.statement == new.statement && old.in_scope == new.in_scope && old.out_of_scope == new.out_of_scope
+        x.purpose.reviewed_at = old.reviewed_at
+        x.purpose.reviewed_by = old.reviewed_by.clone()
+        x.purpose.changed_since_review = old.changed_since_review || (old.reviewed_at is .Some(_) && !same_text)
+    }
+}

@@ -1,0 +1,96 @@
+O:
+format  = "hero.intent/1"
+level   = "domain"
+module  = "hero_planner"
+domain  = "system"
+summary = "Hero Planner administration: health, counts, the Maker Shop demo project, full reset, and MCP connection info."
+source_hash = "sha256:43890210ef398a8d7982adb7e014ebd9a8edbbb69e27fced6fe1d99c8bb34cab"
+
+purposes = [
+  "tell me if the system is healthy",
+  "clear the system of all data",
+  "populate the system with the Maker Shop example",
+  "tell me the active user on the system",
+  "show the breakdown of items across all projects in the system",
+  "provide the MCP endpoint details of the system",
+  "show my identity on the system",
+  "my system is showing errors",
+  "the system seems unresponsive",
+  "I have no projects in the system",
+  "I require a fresh start with the system",
+  "seed the system with the Maker Shop project",
+  "what is the system status",
+  "how do I clear the system completely",
+  "is the system operational",
+  "delete every project in the system",
+  "install the Maker Shop example in the system",
+  "display the MCP path for the system",
+  "the system is up",
+  "our CI pipeline requires a full system reset",
+]
+
+[[method]]
+name    = "system_health"
+summary = 'Returns "ok" when the planner service is healthy'
+purposes = [
+  "check the planner health",
+  "is the hero_planner healthy?",
+  "verify hero_planner health status",
+  "test hero_planner is reachable",
+  "run health check on hero_planner",
+]
+
+[[method]]
+name    = "system_counts"
+summary = 'Counts stored rows per item kind for a project (""=all projects)'
+purposes = [
+  "count items in project x",
+  "show me the item kind counts for my project",
+  "calculate the breakdown of item types in my project",
+  "list the count of each item category in the project",
+  "total the items by type in the project",
+]
+
+[[method]]
+name    = "system_reset"
+summary = "DESTRUCTIVE: deletes every project"
+purposes = [
+  "wipe all planner data",
+  "can i delete everything in planner?",
+  "erase all planner projects",
+  "I want the system to be completely empty of all projects",
+  "I need to reset all projects in the production system",
+]
+
+[[method]]
+name    = "system_demo_project"
+summary = "Admin"
+purposes = [
+  "load the Maker Shop demo",
+  "how to set up the demo project?",
+  "the Maker Shop sample project is gone",
+  "deploy the Maker Shop demo project",
+  "create the Maker Shop example",
+]
+
+[[method]]
+name    = "system_mcp_info"
+summary = "Returns router MCP endpoint path and available domain suffixes"
+purposes = [
+  "show the mcp endpoint",
+  "which path does the mcp use?",
+  "I need the MCP connection details for the system",
+  "what are the MCP connection parameters for the system",
+  "retrieve the MCP endpoint details from the system",
+]
+
+[[method]]
+name    = "system_whoami"
+summary = "Who the caller is, and whether it may use system_*"
+purposes = [
+  "tell me my user identity on the system",
+  "check if I have admin privileges on the system",
+  "am I authorized to run system commands",
+  "what is my access level on the system",
+  "show my user info including admin status on the system",
+]

@@ -1,0 +1,61 @@
+# hero_planner.money — budgets, the ledger and currency rates
+
+EntryKind = "cost" | "revenue"
+
+# planned=expected, committed=ordered or signed, done=the money moved
+EntryState = "planned" | "committed" | "done"
+
+# manual=typed by hand, booking=generated from resource booking, import=bulk imported
+EntrySource = "manual" | "booking" | "import"
+
+# CostCenter [rootobject]
+# A budget bucket: Development, Marketing, …
+CostCenter = {
+  project_sid: str @index @ref(project:Project)
+  name:        str @nonblank
+  description: str
+  kind:        str          # open: department, initiative, deal
+  owner_sid:   str @ref(project:Member)
+  budget:      f64
+  currency:    str          # ""=project currency
+}
+
+# RevenueCenter [rootobject]
+RevenueCenter = {
+  project_sid: str @index @ref(project:Project)
+  name:        str @nonblank
+  description: str
+  kind:        str
+  owner_sid:   str @ref(project:Member)
+  expected:    f64
+  currency:    str
+}
+
+# Entry [rootobject]
+# One cost or revenue, recorded as it happens.
+Entry = {
+  project_sid:  str @index @ref(project:Project)
+  date:         otime
+  title:        str @nonblank
+  kind:         EntryKind = "cost" @index
+  state:        EntryState = "planned" @index
+  amount:       f64                          # positive; kind says the direction
+  currency:     str                          # ""=project currency
+  center_sid:   str @index                   # cost center for costs, revenue center for revenue
+  for_kind?:    project:ItemKind
+  for_sid:      str @index                   # ""=not for an item
+  resource_sid: str                          # member or resource it pays for
+  source:       EntrySource = "manual"
+  booking_sid:  str @index @ref(resource:Booking) # source=booking
+  reference:    str                          # invoice, contract
+  note:         str
+}
+
+# CurrencyRate [rootobject]
+# rate = units of code per 1 unit of the project currency
+CurrencyRate = {
+  project_sid: str @index @ref(project:Project)
+  code:        str @nonblank @index @unique(project_sid, fold) # ISO 4217; stored upper-cased, one rate per currency
+  name:        str
+  rate:        f64          # > 0
+}

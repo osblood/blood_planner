@@ -1,0 +1,327 @@
+/// A copy of a project: every row gets a new sid, and every field that names a row is put right.
+/// Import, clone and template all go this way.
+namespace planner
+
+/// A row that belongs to a project, and the fields in which it names other rows.
+pub trait Part {
+    fn project(x: Self) -> str
+    fn move_to(mut x: Self, project: str)
+    fn rename(mut x: Self, n: Names) { () }
+}
+
+/// Old sid to new sid, by `kind:sid`: a sid is unique for its kind only.
+pub struct Names {
+    priv new: Map<str, str>,
+    /// What a copy of only the structure leaves out.
+    priv left_out: Set<str>,
+    /// In the first round the rows have no new sids yet.
+    priv known: bool,
+}
+
+/// A field with `@ref`: its row must exist. In the first round it is empty; a row that the copy does
+/// not have is left out.
+pub fn Names.row(n: Names, mut field: str, kind: str) {
+    if !n.known { field = ""; return }
+    field = (n.new.lookup("$kind:$field") ?? "").clone()
+}
+
+/// Any other field that names a row.
+pub fn Names.loose(n: Names, mut field: str, kind: str) {
+    if n.known && n.new.lookup("$kind:$field") is .Some(sid) { field = sid }
+}
+
+pub fn Names.all(n: Names, mut fields: Vec<str>, kind: str) { for i in 0..fields.len() { n.loose(mut fields[i], kind) } }
+
+pub fn Names.items(n: Names, mut items: Vec<planner.project.ItemRef>) {
+    for i in 0..items.len() { let kind = store.word(items[i].kind); n.loose(mut items[i].sid, kind) }
+}
+
+impl Part for planner.project.Member {
+    fn project(x: Self) -> str { x.project_sid.clone() }
+    fn move_to(mut x: Self, project: str) { x.project_sid = project.clone(); x.sid = .None }
+    fn rename(mut x: Self, n: Names) { n.row(mut x.cost_center_sid, "cost_center") }
+}
+impl Part for planner.project.Beneficiary {
+    fn project(x: Self) -> str { x.project_sid.clone() }
+    fn move_to(mut x: Self, project: str) { x.project_sid = project.clone(); x.sid = .None }
+}
+impl Part for planner.project.Measure {
+    fn project(x: Self) -> str { x.project_sid.clone() }
+    fn move_to(mut x: Self, project: str) { x.project_sid = project.clone(); x.sid = .None }
+}
+impl Part for planner.plan.Swot {
+    fn project(x: Self) -> str { x.project_sid.clone() }
+    fn move_to(mut x: Self, project: str) { x.project_sid = project.clone(); x.sid = .None }
+    fn rename(mut x: Self, n: Names) { n.row(mut x.owner_sid, "member") }
+}
+impl Part for planner.plan.Milestone {
+    fn project(x: Self) -> str { x.project_sid.clone() }
+    fn move_to(mut x: Self, project: str) { x.project_sid = project.clone(); x.sid = .None }
+    fn rename(mut x: Self, n: Names) { n.row(mut x.owner_sid, "member") }
+}
+impl Part for planner.plan.Requirement {
+    fn project(x: Self) -> str { x.project_sid.clone() }
+    fn move_to(mut x: Self, project: str) { x.project_sid = project.clone(); x.sid = .None }
+    fn rename(mut x: Self, n: Names) { n.row(mut x.owner_sid, "member") }
+}
+impl Part for planner.plan.Deliverable {
+    fn project(x: Self) -> str { x.project_sid.clone() }
+    fn move_to(mut x: Self, project: str) { x.project_sid = project.clone(); x.sid = .None }
+    fn rename(mut x: Self, n: Names) { n.row(mut x.owner_sid, "member") }
+}
+impl Part for planner.board.Board {
+    fn project(x: Self) -> str { x.project_sid.clone() }
+    fn move_to(mut x: Self, project: str) { x.project_sid = project.clone(); x.sid = .None }
+}
+impl Part for planner.board.Card {
+    fn project(x: Self) -> str { x.project_sid.clone() }
+    fn move_to(mut x: Self, project: str) { x.project_sid = project.clone(); x.sid = .None }
+    fn rename(mut x: Self, n: Names) { n.row(mut x.board_sid, "board"); n.row(mut x.owner_sid, "member") }
+}
+impl Part for planner.resource.Resource {
+    fn project(x: Self) -> str { x.project_sid.clone() }
+    fn move_to(mut x: Self, project: str) { x.project_sid = project.clone(); x.sid = .None }
+    fn rename(mut x: Self, n: Names) { n.row(mut x.owner_sid, "member"); n.row(mut x.cost_center_sid, "cost_center") }
+}
+impl Part for planner.resource.Booking {
+    fn project(x: Self) -> str { x.project_sid.clone() }
+    fn move_to(mut x: Self, project: str) { x.project_sid = project.clone(); x.sid = .None }
+    fn rename(mut x: Self, n: Names) { n.loose(mut x.item_sid, store.word(x.item_kind)); n.loose(mut x.target_sid, store.word(x.target)) }
+}
+impl Part for planner.money.CostCenter {
+    fn project(x: Self) -> str { x.project_sid.clone() }
+    fn move_to(mut x: Self, project: str) { x.project_sid = project.clone(); x.sid = .None }
+    fn rename(mut x: Self, n: Names) { n.row(mut x.owner_sid, "member") }
+}
+impl Part for planner.money.RevenueCenter {
+    fn project(x: Self) -> str { x.project_sid.clone() }
+    fn move_to(mut x: Self, project: str) { x.project_sid = project.clone(); x.sid = .None }
+    fn rename(mut x: Self, n: Names) { n.row(mut x.owner_sid, "member") }
+}
+impl Part for planner.money.Entry {
+    fn project(x: Self) -> str { x.project_sid.clone() }
+    fn move_to(mut x: Self, project: str) { x.project_sid = project.clone(); x.sid = .None }
+    fn rename(mut x: Self, n: Names) {
+        n.row(mut x.booking_sid, "booking")
+        n.loose(mut x.center_sid, if x.kind == .Revenue { "revenue_center" } else { "cost_center" })
+        if x.for_kind is .Some(k) { n.loose(mut x.for_sid, store.word(k)) }
+        let was = x.resource_sid.clone()
+        n.loose(mut x.resource_sid, "member")
+        if x.resource_sid == was { n.loose(mut x.resource_sid, "resource") }
+    }
+}
+impl Part for planner.money.CurrencyRate {
+    fn project(x: Self) -> str { x.project_sid.clone() }
+    fn move_to(mut x: Self, project: str) { x.project_sid = project.clone(); x.sid = .None }
+}
+impl Part for planner.code.CodeLink {
+    fn project(x: Self) -> str { x.project_sid.clone() }
+    fn move_to(mut x: Self, project: str) { x.project_sid = project.clone(); x.sid = .None }
+    fn rename(mut x: Self, n: Names) { n.loose(mut x.item_sid, store.word(x.item_kind)) }
+}
+impl Part for planner.plan.Link {
+    fn project(x: Self) -> str { x.project_sid.clone() }
+    fn move_to(mut x: Self, project: str) { x.project_sid = project.clone(); x.sid = .None }
+    fn rename(mut x: Self, n: Names) { n.loose(mut x.from_sid, store.word(x.from_kind)); n.loose(mut x.to_sid, store.word(x.to_kind)) }
+}
+impl Part for planner.plan.Note {
+    fn project(x: Self) -> str { x.project_sid.clone() }
+    fn move_to(mut x: Self, project: str) { x.project_sid = project.clone(); x.sid = .None }
+    fn rename(mut x: Self, n: Names) { n.row(mut x.author_sid, "member"); n.loose(mut x.item_sid, store.word(x.item_kind)) }
+}
+impl Part for planner.project.Decision {
+    fn project(x: Self) -> str { x.project_sid.clone() }
+    fn move_to(mut x: Self, project: str) { x.project_sid = project.clone(); x.sid = .None }
+    fn rename(mut x: Self, n: Names) { n.all(mut x.by, "member"); n.items(mut x.about) }
+}
+impl Part for planner.project.FocusSession {
+    fn project(x: Self) -> str { x.project_sid.clone() }
+    fn move_to(mut x: Self, project: str) { x.project_sid = project.clone(); x.sid = .None }
+    fn rename(mut x: Self, n: Names) {
+        n.row(mut x.decision_sid, "decision")
+        n.all(mut x.participants, "member")
+        for i in 0..x.ballots.len() {
+            n.loose(mut x.ballots[i].member_sid, "member")
+            n.items(mut x.ballots[i].now)
+            n.items(mut x.ballots[i].next)
+            n.items(mut x.ballots[i].later)
+        }
+    }
+}
+
+/// First round: writes every row under a new sid, and remembers which. The rows it gives still name
+/// the old ones.
+priv fn first<T: store.Row + store.Rules + store.Obin + std.Clone + std.Storable + Part>(rows: Vec<T>, project: str, keep: bool, mut n: Names) -> Vec<(str, T)>
+    needs { sql.Db, store.Place, std.sys.Clock } fails { rpcbin.Fault }
+{
+    let out: Vec<(str, T)> = []
+    for old in rows {
+        let name = "${store.Row.kind<T>()}:${store.Row.sid(old)}"
+        if !keep { let _ = n.left_out.insert(name); continue }
+        let x = old.clone()
+        Part.move_to(mut x, project)
+        let written = x.clone()
+        Part.rename(mut written, n)
+        let sid = store.set<T>(written)?
+        if store.Row.sid(old).len() > 0 { let _ = n.new.insert(name, sid.clone()) }
+        out.push((sid, x))
+    }
+    out
+}
+
+/// Second round: all sids are known.
+priv fn second<T: store.Row + store.Rules + store.Obin + std.Clone + std.Storable + Part>(rows: Vec<(str, T)>, n: Names)
+    needs { sql.Db, store.Place, std.sys.Clock } fails { rpcbin.Fault }
+{
+    for (sid, old) in rows {
+        let x = old.clone()
+        Part.rename(mut x, n)
+        store.Row.stamp(mut x, sid, "", "")
+        let _ = store.set<T>(x)?
+    }
+}
+
+/// Writes `d` as a new project. `structure`: only what a template carries.
+pub fn write_copy(d: ProjectData, name: str, structure: bool) -> planner.project.Project needs { sql.Db, store.Place, std.sys.Clock } fails { rpcbin.Fault } {
+    let p = d.project.clone()
+    p.sid = .None
+    p.name = name.clone()
+    if structure { p.focus = planner.project.Focus {} }
+    let sid = store.set(p)?
+    let n = Names { new: Map.new(), left_out: Set.new(), known: false }
+    let _ = n.new.insert("project:${d.project.sid ?? ""}", sid.clone())
+    let all = !structure
+    let members = first(d.members, sid, all, mut n)?
+    let beneficiaries = first(d.beneficiaries, sid, true, mut n)?
+    let measures = first(d.measures, sid, true, mut n)?
+    let swots = first(d.swots, sid, true, mut n)?
+    let milestones = first(d.milestones, sid, true, mut n)?
+    let requirements = first(d.requirements, sid, true, mut n)?
+    let deliverables = first(d.deliverables, sid, true, mut n)?
+    let boards = first(d.boards, sid, true, mut n)?
+    let cards = first(d.cards, sid, all, mut n)?
+    let resources = first(d.resources, sid, all, mut n)?
+    let bookings = first(d.bookings, sid, all, mut n)?
+    let cost_centers = first(d.cost_centers, sid, true, mut n)?
+    let revenue_centers = first(d.revenue_centers, sid, true, mut n)?
+    let entries = first(d.entries, sid, all, mut n)?
+    let currency_rates = first(d.currency_rates, sid, true, mut n)?
+    let code_links = first(d.code_links, sid, all, mut n)?
+    let links = first(d.links, sid, true, mut n)?
+    let notes = first(d.notes, sid, all, mut n)?
+    let decisions = first(d.decisions, sid, all, mut n)?
+    let focus_sessions = first(d.focus_sessions, sid, all, mut n)?
+    n.known = true
+    second(members, n)?
+    second(beneficiaries, n)?
+    second(measures, n)?
+    second(swots, n)?
+    second(milestones, n)?
+    second(requirements, n)?
+    second(deliverables, n)?
+    second(boards, n)?
+    second(cards, n)?
+    second(resources, n)?
+    second(bookings, n)?
+    second(cost_centers, n)?
+    second(revenue_centers, n)?
+    second(entries, n)?
+    second(currency_rates, n)?
+    second(code_links, n)?
+    let kept: Vec<(str, planner.plan.Link)> = []
+    for (link, x) in links {
+        // An end that the copy does not have: no link either.
+        if n.left_out.contains("${store.word(x.from_kind)}:${x.from_sid}") || n.left_out.contains("${store.word(x.to_kind)}:${x.to_sid}") {
+            let _ = store.delete<planner.plan.Link>(link)?
+        } else { kept.push((link.clone(), x.clone())) }
+    }
+    second(kept, n)?
+    second(notes, n)?
+    second(decisions, n)?
+    second(focus_sessions, n)?
+    p.sid = .Some(sid.clone())
+    n.all(mut p.purpose.reviewed_by, "member")
+    n.items(mut p.focus.now)
+    n.items(mut p.focus.next)
+    n.items(mut p.focus.later)
+    n.loose(mut p.focus.decision_sid, "decision")
+    let _ = store.set(p)?
+    get_project(sid)?
+}
+
+// An export may be old, or cut by hand: what is not there gets the value it has in an empty row.
+
+priv fn laid_over(empty: std.json.DocNode, given: std.json.DocNode) -> str fails { std.json.Bad } {
+    let parts: Vec<str> = []
+    let e = empty.fields()
+    while e.next(empty) is .Some(f) {
+        let key = f.key_str()
+        let value = if given.get(key) is .Some(g) {
+            if g.is_object() && f.value.is_object() { laid_over(f.value, g)? } else { text_of(g) }
+        } else { text_of(f.value) }
+        parts.push("${std.json.encode(key)}:$value")
+    }
+    let g = given.fields()
+    while g.next(given) is .Some(f) {
+        let key = f.key_str()
+        if empty.get(key) is .None { parts.push("${std.json.encode(key)}:${text_of(f.value)}") }
+    }
+    "{${std.text.join(parts, ",")}}"
+}
+
+priv fn text_of(n: std.json.DocNode) -> str { std.text.from_utf8_slice(n.raw_bytes()) ?? "null" }
+
+priv fn completed<T: std.Json + store.Obin>(given: std.json.DocNode) -> T fails { std.json.Bad } {
+    let none: T = store.Obin.none<T>()
+    let empty = std.json.Doc.parse(std.json.encode(none))?
+    std.json.decode<T>(laid_over(empty.root(), given)?)?
+}
+
+priv fn table<T: std.Json + store.Obin>(all: std.json.DocNode, key: str) -> Vec<T> fails { std.json.Bad } {
+    let out: Vec<T> = []
+    if all.get(key) is .Some(rows) { for i in 0..rows.len() { if rows.at(i) is .Some(row) { let x: T = completed<T>(row)?; out.push(x) } } }
+    out
+}
+
+priv fn read(text: str) -> ProjectData fails { std.json.Bad } {
+    let doc = std.json.Doc.parse(text)?
+    let all = doc.root()
+    let nothing = std.json.Doc.parse("{}")?
+    ProjectData {
+        project: completed(if all.get("project") is .Some(p) { p } else { nothing.root() })?,
+        members: table(all, "members")?,
+        beneficiaries: table(all, "beneficiaries")?,
+        measures: table(all, "measures")?,
+        swots: table(all, "swots")?,
+        milestones: table(all, "milestones")?,
+        requirements: table(all, "requirements")?,
+        deliverables: table(all, "deliverables")?,
+        boards: table(all, "boards")?,
+        cards: table(all, "cards")?,
+        resources: table(all, "resources")?,
+        bookings: table(all, "bookings")?,
+        cost_centers: table(all, "cost_centers")?,
+        revenue_centers: table(all, "revenue_centers")?,
+        entries: table(all, "entries")?,
+        currency_rates: table(all, "currency_rates")?,
+        code_links: table(all, "code_links")?,
+        links: table(all, "links")?,
+        notes: table(all, "notes")?,
+        decisions: table(all, "decisions")?,
+        focus_sessions: table(all, "focus_sessions")?,
+    }
+}
+
+pub fn read_export(text: str) -> ProjectData fails { rpcbin.Fault } {
+    read(text) catch { e => fail store.refused("not a project export: $e") }
+}
+
+/// `name`, or `name (2)`, `name (3)`: the first that no project has.
+pub fn free_name(name: str) -> str needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    let taken: Set<str> = Set.new()
+    for p in store.all<planner.project.Project>()? { let _ = taken.insert(std.text.lower(p.name)) }
+    let out = name.clone()
+    let n: u64 = 1
+    while taken.contains(std.text.lower(out)) { n += 1; out = "$name ($n)" }
+    out
+}

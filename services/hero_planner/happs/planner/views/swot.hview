@@ -1,0 +1,315 @@
+# Planner — SWOT analysis and risk register (Strengths, Weaknesses, Opportunities, Threats).
+view swot "SWOT"
+
+import "widgets/planner_shell"
+
+use hero_planner.project
+use hero_planner.plan
+
+state proj: string = "" route
+state filter_mode: string = "all"
+
+# Add/Edit dialog state
+state dlg_open: bool = false
+state edit_sid: string = ""
+state f_kind: string = "strength"
+state f_code: string = ""
+state f_title: string = ""
+state f_desc: string = ""
+state f_impact: int = 0
+state f_likelihood: int = 0
+state f_response: string = "none"
+state f_response_note: string = ""
+state f_state: string = "open"
+state f_owner: string = ""
+state f_err: string = ""
+
+query projects_q = hero_planner.project.project_list_full()
+query members_q = hero_planner.project.member_list_full()
+query swots_q = hero_planner.plan.swot_list_full()
+query links_q = hero_planner.plan.link_list_full()
+
+let pj_rows = projects_q.?value.orValue([])
+let pj_sids = pj_rows.map(p, string(p.?sid.orValue("0000")))
+let pj_names = pj_rows.map(p, string(p.name))
+let active_proj = proj != "" && proj in pj_sids ? proj : pj_sids.first().orValue("")
+
+let mem = members_q.?value.orValue([]).filter(m, m.project_sid == active_proj)
+let mem_sids = mem.map(m, string(m.?sid.orValue("0000")))
+let mem_names = mem.map(m, string(m.name))
+let owner_opts = [""] + mem_sids
+let owner_labels = ["Nobody"] + mem_names
+
+let all_swots = swots_q.?value.orValue([]).filter(s, s.project_sid == active_proj)
+let addr_links = links_q.?value.orValue([]).filter(l, l.project_sid == active_proj && string(l.from_kind) == "swot" && string(l.rel) == "addressed_by")
+let addr_sids = addr_links.map(l, l.from_sid)
+
+fn is_risky(k: string) -> bool = k == "weakness" || k == "threat"
+fn is_addressed(sid: string, resp: string, addrs: [string]) -> bool = (sid in addrs) || resp == "accept"
+
+let strengths = all_swots.filter(s, string(s.kind) == "strength")
+let weaknesses = all_swots.filter(s, string(s.kind) == "weakness")
+let opportunities = all_swots.filter(s, string(s.kind) == "opportunity")
+let threats = all_swots.filter(s, string(s.kind) == "threat")
+
+let risk_items = all_swots.filter(s, is_risky(string(s.kind)))
+let unaddressed_count = risk_items.filter(s, !is_addressed(string(s.?sid.orValue("0000")), string(s.response), addr_sids)).size()
+
+let empty_swots: [hero_planner/plan/Swot] = []
+let shown_s = filter_mode == "all" ? strengths : empty_swots
+let shown_o = filter_mode == "all" ? opportunities : empty_swots
+let shown_w = filter_mode == "open" ? weaknesses.filter(s, !is_addressed(string(s.?sid.orValue("0000")), string(s.response), addr_sids)) : weaknesses
+let shown_t = filter_mode == "open" ? threats.filter(s, !is_addressed(string(s.?sid.orValue("0000")), string(s.response), addr_sids)) : threats
+state blank_swot: hero_planner/plan/Swot = {project_sid="", code="", kind="strength", title="-", description="", impact=0, likelihood=0, response="none", response_note="", owner_sid="", state="open", position=0}
+let cur_swot = all_swots.filter(x, string(x.?sid.orValue("0000")) == edit_sid).first().orValue(blank_swot)
+
+let kind_opts = ["strength", "weakness", "opportunity", "threat"]
+let kind_labels = ["Strength", "Weakness", "Opportunity", "Threat"]
+let resp_opts = ["none", "mitigate", "accept", "avoid", "transfer", "build_on", "exploit"]
+let resp_labels = ["Not decided", "Mitigate", "Accept", "Avoid", "Transfer", "Build on", "Exploit"]
+let state_opts = ["open", "handled", "closed"]
+let state_labels = ["Open", "Handled", "Closed"]
+
+action create_swot(code: string) = call hero_planner.plan.swot_set(data={
+    project_sid = active_proj,
+    code = code,
+    kind = json.decode(json.encode(f_kind), hero_planner/plan/SwotKind).orValue("strength"),
+    title = f_title.trim(),
+    description = f_desc.trim(),
+    impact = f_impact,
+    likelihood = f_likelihood,
+    response = json.decode(json.encode(f_response), hero_planner/plan/SwotResponse).orValue("none"),
+    response_note = f_response_note.trim(),
+    owner_sid = f_owner,
+    state = json.decode(json.encode(f_state), hero_planner/plan/SwotState).orValue("open"),
+    position = 0
+})
+    on ok
+        set dlg_open = false
+        toast success "SWOT item created"
+        reload swots_q
+    on err: set f_err = err.message
+
+action next_swot_code = call hero_planner.project.project_code_next(req={
+    project_sid = active_proj,
+    kind = "swot",
+    prefix = ""
+})
+    on ok: create_swot(code=result)
+    on err: set f_err = err.message
+
+action update_swot = call hero_planner.plan.swot_set(data={
+    sid = cur_swot.?sid.orValue("0000"),
+    project_sid = active_proj,
+    code = f_code,
+    kind = json.decode(json.encode(f_kind), hero_planner/plan/SwotKind).orValue("strength"),
+    title = f_title.trim(),
+    description = f_desc.trim(),
+    impact = f_impact,
+    likelihood = f_likelihood,
+    response = json.decode(json.encode(f_response), hero_planner/plan/SwotResponse).orValue("none"),
+    response_note = f_response_note.trim(),
+    owner_sid = f_owner,
+    state = json.decode(json.encode(f_state), hero_planner/plan/SwotState).orValue("open"),
+    position = 0
+})
+    on ok
+        set dlg_open = false
+        toast success "SWOT item saved"
+        reload swots_q
+    on err: set f_err = err.message
+
+action delete_swot(sid: string) = call hero_planner.plan.swot_delete(sid=sid)
+    confirm {title="Delete “" + swots_q.?value.orValue([]).filter(w, w.?sid.orValue("0000") == sid).map(w, string(w.title)).join("") + "”?", effect="Deletes this item from the analysis. This cannot be undone.", verb="Delete"}
+    on ok
+        set dlg_open = false
+        toast warning "SWOT item deleted"
+        reload swots_q
+    on err: toast danger err.message
+
+action open_new(kind: string) = local
+    do
+        set edit_sid = ""
+        set f_kind = kind
+        set f_code = ""
+        set f_title = ""
+        set f_desc = ""
+        set f_impact = 0
+        set f_likelihood = 0
+        set f_response = "none"
+        set f_response_note = ""
+        set f_state = "open"
+        set f_owner = ""
+        set f_err = ""
+        set dlg_open = true
+
+action open_edit(sid: string) = local
+    do
+        set edit_sid = sid
+        set f_kind = all_swots.filter(x, string(x.?sid.orValue("0000")) == sid).map(x, string(x.kind)).first().orValue("strength")
+        set f_code = all_swots.filter(x, string(x.?sid.orValue("0000")) == sid).map(x, x.code).first().orValue("")
+        set f_title = all_swots.filter(x, string(x.?sid.orValue("0000")) == sid).map(x, string(x.title)).first().orValue("")
+        set f_desc = all_swots.filter(x, string(x.?sid.orValue("0000")) == sid).map(x, x.description).first().orValue("")
+        set f_impact = all_swots.filter(x, string(x.?sid.orValue("0000")) == sid).map(x, x.impact).first().orValue(0)
+        set f_likelihood = all_swots.filter(x, string(x.?sid.orValue("0000")) == sid).map(x, x.likelihood).first().orValue(0)
+        set f_response = all_swots.filter(x, string(x.?sid.orValue("0000")) == sid).map(x, string(x.response)).first().orValue("none")
+        set f_response_note = all_swots.filter(x, string(x.?sid.orValue("0000")) == sid).map(x, x.response_note).first().orValue("")
+        set f_state = all_swots.filter(x, string(x.?sid.orValue("0000")) == sid).map(x, string(x.state)).first().orValue("open")
+        set f_owner = all_swots.filter(x, string(x.?sid.orValue("0000")) == sid).map(x, x.owner_sid).first().orValue("")
+        set f_err = ""
+        set dlg_open = true
+
+PlannerShell page="swot" proj=active_proj projects=pj_rows.map(p, {sid=string(p.?sid.orValue("0000")), name=string(p.name)}) loaded=projects_q.?value.hasValue()
+    PageHead title="SWOT" sub="Where the project stands. Weaknesses and threats form the risk register."
+        Row gap=2 align=center
+            if size(pj_rows) > 1
+                Select value=active_proj options=pj_sids labels=pj_names width="200px"
+                    on change: set proj = value
+            Button "+ Item" tone=primary size=sm disabled=(active_proj == "" || !swots_q.?value.hasValue())
+                on click: open_new(kind="strength")
+
+    LoadError of=swots_q title="Could not load SWOT items" method="hero_planner.plan.swot_list_full" retry=true
+        on retry: reload swots_q
+
+    LoadError of=projects_q title="Could not load your projects" method="hero_planner.project.project_list_full" retry=true
+        on retry: reload projects_q
+    if projects_q.loading && !projects_q.?value.hasValue()
+        Skeleton rows=6
+    elif active_proj == "" && projects_q.?value.hasValue()
+        EmptyState "No project selected" icon="shield"
+    elif active_proj != ""
+        if swots_q.loading && !swots_q.?value.hasValue()
+            Skeleton rows=6
+        elif swots_q.?value.hasValue()
+            Dashboard columns=4
+                StatCard label="Strengths" value=string(size(strengths)) tone="success"
+                StatCard label="Weaknesses" value=string(size(weaknesses)) tone=(size(weaknesses) > 0 ? "warning" : "")
+                StatCard label="Opportunities" value=string(size(opportunities)) tone="info"
+                StatCard label="Unaddressed Risks" value=string(unaddressed_count) hint=(string(size(risk_items)) + " total risks") tone=(unaddressed_count > 0 ? "danger" : "success")
+
+            Row gap=2 align=center
+                Segmented value<=>filter_mode options=["all", "open", "risks"] labels=["All", "Not addressed", "Risks only"]
+
+            Grid columns=2 gap=4
+                Card title="Strengths · inside, helps"
+                    slot actions
+                        Button "+ Add" size=sm
+                            on click: open_new(kind="strength")
+                    Column gap=2
+                        if size(shown_s) == 0
+                            Text (filter_mode == "all" ? "What does the team do well? Add a strength." : "Hidden by risk filter.") size=14 tone=mut
+                        for item in shown_s key string(item.?sid.orValue("0000")) max 200
+                            Box surface="raised" padding=3 radius=8
+                                Row gap=2 align=center
+                                    Badge item.code tone="success"
+                                    Column gap=0.5 grow=1
+                                        Text item.title weight=medium
+                                        if item.response_note != ""
+                                            Text item.response_note size=14 tone=mut
+                                    Badge string(item.state) tone=(string(item.state) == "closed" ? "success" : "neutral")
+                                    Button "Edit" size=sm
+                                        on click: open_edit(sid=string(item.?sid.orValue("0000")))
+
+                Card title="Weaknesses · inside, hurts"
+                    slot actions
+                        Button "+ Add" size=sm
+                            on click: open_new(kind="weakness")
+                    Column gap=2
+                        if size(shown_w) == 0
+                            Text (filter_mode == "open" ? "Every weakness is addressed or accepted." : "What holds the project back? Add a weakness.") size=14 tone=mut
+                        for item in shown_w key string(item.?sid.orValue("0000")) max 200
+                            Box surface="raised" padding=3 radius=8
+                                Row gap=2 align=center
+                                    Badge item.code tone="warning"
+                                    Column gap=0.5 grow=1
+                                        Text item.title weight=medium
+                                        if !is_addressed(string(item.?sid.orValue("0000")), string(item.response), addr_sids)
+                                            Text "Not addressed" size=12 tone=danger
+                                        elif item.response_note != ""
+                                            Text item.response_note size=14 tone=mut
+                                    if item.impact * item.likelihood > 0
+                                        Pill ("risk " + string(item.impact * item.likelihood)) tone=(item.impact * item.likelihood >= 12 ? "danger" : "warning")
+                                    Button "Edit" size=sm
+                                        on click: open_edit(sid=string(item.?sid.orValue("0000")))
+
+                Card title="Opportunities · outside, helps"
+                    slot actions
+                        Button "+ Add" size=sm
+                            on click: open_new(kind="opportunity")
+                    Column gap=2
+                        if size(shown_o) == 0
+                            Text (filter_mode == "all" ? "What outside the team could help? Add an opportunity." : "Hidden by risk filter.") size=14 tone=mut
+                        for item in shown_o key string(item.?sid.orValue("0000")) max 200
+                            Box surface="raised" padding=3 radius=8
+                                Row gap=2 align=center
+                                    Badge item.code tone="info"
+                                    Column gap=0.5 grow=1
+                                        Text item.title weight=medium
+                                        if item.response_note != ""
+                                            Text item.response_note size=14 tone=mut
+                                    Badge string(item.state) tone=(string(item.state) == "closed" ? "success" : "neutral")
+                                    Button "Edit" size=sm
+                                        on click: open_edit(sid=string(item.?sid.orValue("0000")))
+
+                Card title="Threats · outside, hurts"
+                    slot actions
+                        Button "+ Add" size=sm
+                            on click: open_new(kind="threat")
+                    Column gap=2
+                        if size(shown_t) == 0
+                            Text (filter_mode == "open" ? "Every threat is addressed or accepted." : "What outside the team could hurt? Add a threat.") size=14 tone=mut
+                        for item in shown_t key string(item.?sid.orValue("0000")) max 200
+                            Box surface="raised" padding=3 radius=8
+                                Row gap=2 align=center
+                                    Badge item.code tone="danger"
+                                    Column gap=0.5 grow=1
+                                        Text item.title weight=medium
+                                        if !is_addressed(string(item.?sid.orValue("0000")), string(item.response), addr_sids)
+                                            Text "Not addressed" size=12 tone=danger
+                                        elif item.response_note != ""
+                                            Text item.response_note size=14 tone=mut
+                                    if item.impact * item.likelihood > 0
+                                        Pill ("risk " + string(item.impact * item.likelihood)) tone=(item.impact * item.likelihood >= 12 ? "danger" : "warning")
+                                    Button "Edit" size=sm
+                                        on click: open_edit(sid=string(item.?sid.orValue("0000")))
+
+    Modal title=(edit_sid == "" ? "New SWOT item" : ("Edit " + f_code)) open=dlg_open width=540
+        on close: set dlg_open = false
+        Column gap=3
+            if f_err != ""
+                LoadError text=f_err title="Could not save the SWOT item"
+            Row gap=3
+                Field label="Quadrant"
+                    Select value<=>f_kind options=kind_opts labels=kind_labels
+                Field label="State"
+                    Select value<=>f_state options=state_opts labels=state_labels
+            Field label="Title"
+                TextInput value<=>f_title placeholder="Short statement"
+            Field label="What we see"
+                TextArea value<=>f_desc rows=3 placeholder="Details and context"
+            if is_risky(f_kind)
+                Row gap=3
+                    Field label="Impact (0–4)"
+                        NumberInput value<=>f_impact min=0 max=4
+                    Field label="Likelihood (0–4)"
+                        NumberInput value<=>f_likelihood min=0 max=4
+            Row gap=3
+                Field label="Response"
+                    Select value<=>f_response options=resp_opts labels=resp_labels
+                Field label="Owner"
+                    Select value<=>f_owner options=owner_opts labels=owner_labels
+            Field label="Response note"
+                TextInput value<=>f_response_note placeholder="How the team responds"
+        slot actions
+            if edit_sid != ""
+                Button "Delete" tone=danger disabled=delete_swot.running
+                    on click: delete_swot(sid=edit_sid)
+            Spacer
+            Button "Cancel"
+                on click: set dlg_open = false
+            Button (edit_sid == "" ? "Create" : "Save") tone=primary disabled=(f_title.trim() == "" || next_swot_code.running || create_swot.running || update_swot.running)
+                on click
+                    if edit_sid == ""
+                        next_swot_code()
+                    else
+                        update_swot()

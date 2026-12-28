@@ -1,0 +1,268 @@
+O:
+format  = "hero.intent/1"
+level   = "domain"
+module  = "hero_planner"
+domain  = "board"
+summary = "Kanban boards and cards of a project."
+source_hash = "sha256:d8c345ebeb7267e706c5892de9f28ce31e8222a054f7b7110c6e385d3ae3fe2f"
+
+purposes = [
+  "shift card to Done column",
+  "create board for design team",
+  "apply board config from /backup",
+  "seed board data from corpus",
+  "how many cards in In Progress column?",
+  "can I get board named Sprint 1?",
+  "what will apply do to my boards?",
+  "board apply failed halfway through",
+  "board columns are missing",
+  "plan indicates deletions",
+  "preview plan before applying",
+  "clean board for next sprint",
+  "where are my to-do cards?",
+  "dump all boards to OTOML format",
+  "bump card to next column",
+  "run apply on boards",
+  "move card C42 to Testing",
+  "serialize board records to OTOML files",
+  "store board snapshots to export directory",
+  "initialize board data from seed directory",
+]
+
+[[method]]
+name    = "board_get"
+summary = "Load a single `Board` by SmartID"
+purposes = [
+  "retrieve board abc123 to check its columns",
+  "why can't I load board xyz?",
+  "board abc123 is not loading",
+  "fetch board Z again, columns look wrong",
+]
+
+[[method]]
+name    = "board_set"
+summary = "Create or update a `Board` (upsert)"
+purposes = [
+  "add board with name Backlog",
+  "how do I update board description?",
+  "board name is wrong after update",
+  "set board abc123's WIP limit to 0",
+  "modify board existingSid to change its description",
+]
+
+[[method]]
+name    = "board_delete"
+summary = "Delete a `Board` by SmartID"
+purposes = [
+  "erase board abc123 permanently",
+  "board abc123 still exists after delete",
+]
+
+[[method]]
+name    = "board_list"
+summary = "Return an **array of strings, each a `Board` SmartID (sid)**"
+purposes = [
+  "list all board IDs",
+  "how many board IDs are there?",
+  "no boards returned from list",
+  "I need a list of board references",
+  "fetch board IDs for project Gamma",
+]
+
+[[method]]
+name    = "board_list_full"
+summary = "Return every `Board` **fully hydrated** (the whole object each)"
+purposes = [
+  "fetch all boards with full details",
+  "can you give me all boards with columns?",
+  "complete board enumeration is missing data",
+  "want complete board objects",
+  "retrieve every board with columns and details",
+]
+
+[[method]]
+name    = "board_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "check if board abc123 exists",
+  "verify board xyz exists before I delete it",
+  "board abc123 shows as existing but get fails",
+  "double-check board abc123 is there",
+  "see if board xyz789 is available",
+]
+
+[[method]]
+name    = "board_find"
+summary = "Filter `Board` rows by field value"
+purposes = [
+  "search boards by project ID abc",
+  "which boards belong to project Alpha?",
+  "search boards by name prefix fails",
+  "find boards with title containing Backlog",
+  "search for board named Sprint 1 in project Beta",
+]
+
+[[method]]
+name    = "board_page"
+summary = "One WINDOW of `Board` SmartIDs"
+purposes = [
+  "get board page starting from offset 0",
+  "what is the page count for boards?",
+  "board page returns empty after offset 100",
+  "the board page result count is off",
+]
+
+[[method]]
+name    = "board_page_full"
+summary = "One WINDOW of `Board` rows, hydrated"
+purposes = [
+  "fetch page 1 with all board details",
+  "retrieve a window of full boards",
+  "getting full board page takes too long",
+  "get a page of boards with full data",
+  "show me 15 boards with every detail",
+]
+
+[[method]]
+name    = "card_get"
+summary = "Load a single `Card` by SmartID"
+purposes = [
+  "show card with sid c123",
+  "is card c123 visible?",
+  "card c123 is not found",
+  "I need card details for c456",
+  "load card from sid c789",
+]
+
+[[method]]
+name    = "card_set"
+summary = "Create or update a `Card` (upsert)"
+purposes = [
+  "add a card for feature X to board Y",
+  "how do I update card title?",
+  "card c123 title is wrong after update",
+  "modify card existingCardSid title",
+]
+
+[[method]]
+name    = "card_delete"
+summary = "Delete a `Card` by SmartID"
+purposes = [
+  "remove card with sid c123",
+  "can I delete card c789?",
+  "card c123 still exists after delete",
+  "purge card abc123 from the system",
+  "delete card for task T4",
+]
+
+[[method]]
+name    = "card_list"
+summary = "Return an **array of strings, each a `Card` SmartID (sid)**"
+purposes = [
+  "card list for board alpha is empty, why?",
+  "how many cards are in board beta?",
+  "card list for board gamma is empty",
+  "want a list of card sids",
+  "get all card sids for board B1",
+]
+
+[[method]]
+name    = "card_list_full"
+summary = "Return every `Card` **fully hydrated** (the whole object each)"
+purposes = [
+  "fetch all cards with full details",
+  "could I get all card objects?",
+  "complete card enumeration is incomplete",
+  "retrieve every card object completely",
+  "get full card list for board B1",
+]
+
+[[method]]
+name    = "card_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "check if card c123 exists",
+  "does card with sid def456 exist?",
+  "card c123 shows as existing but get fails",
+  "must confirm card c456 exists",
+  "probe card existence for sid xyz789",
+]
+
+[[method]]
+name    = "card_find"
+summary = "Filter `Card` rows by field value"
+purposes = [
+  "search cards by board ID B1",
+  "which cards belong to board B1?",
+  "too many results for card find in board B1",
+]
+
+[[method]]
+name    = "card_page"
+summary = "One WINDOW of `Card` SmartIDs"
+purposes = [
+  "get card page starting at offset 0",
+  "card page returns empty after offset 100",
+  "the card page for board beta skips cards",
+  "zero total on card page despite visible cards",
+]
+
+[[method]]
+name    = "card_page_full"
+summary = "One WINDOW of `Card` rows, hydrated"
+purposes = [
+  "display page 1 of full cards",
+  "retrieve a window of full cards",
+  "getting full card page takes too long",
+  "load a window of cards with every field",
+  "get 20 cards with all fields from start",
+]
+
+[[method]]
+name    = "card_move"
+summary = "Moves card to column at position (< 0 appends at end)"
+purposes = [
+  "shift card to In Progress",
+  "can I move card to a different column?",
+  "card is stuck in wrong column",
+  "need to change card column",
+  "drag card C42 to column Testing",
+]
+
+[[method]]
+name    = "export"
+summary = "Write every record of this domain's rootobjects to `<dir>/<Type>/<sid>.otoml` (OTOML, sid = file"
+purposes = [
+  "backup boards and cards to directory",
+  "I need a full backup of the board system",
+]
+
+[[method]]
+name    = "seed"
+summary = "Load a corpus directory (`<dir>/<Type>/<sid>.otoml`) into this domain through the same write path as"
+purposes = [
+  "load boards from corpus directory",
+  "import board data from corpus directory",
+  "import board data from a backup directory",
+  "import boards from backup corpus but keep existing",
+]
+
+[[method]]
+name    = "apply"
+summary = "Converge this domain on the corpus at `<dir>/<Type>/<sid>.otoml`"
+purposes = [
+  "synchronize boards with corpus",
+  "sync board state with the corpus files",
+  "corpus sync left boards missing",
+  "want to converge boards to corpus",
+  "converge boards to the source at /data/corpus",
+]
+
+[[method]]
+name    = "plan"
+summary = "What `apply` WOULD do with the corpus at `<dir>`, without writing anything"
+purposes = [
+  "show what board apply will change",
+  "what board changes will apply make",
+  "view changes that board apply will do",
+]

@@ -1,0 +1,94 @@
+/// Small things every domain of the planner uses.
+namespace planner
+
+pub const DAY: i64 = 86400
+
+pub fn now() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1000000000 }
+
+pub fn at(secs: i64) -> rpcbin.Time { rpcbin.Time { secs } }
+
+pub fn missing(what: str) -> rpcbin.Fault { rpcbin.Fault { status: 1, code: -32002, text: "$what not found" } }
+
+/// The person behind this call: nobody when this Hero itself calls.
+pub fn person() -> str needs { rpcbin.Caller } {
+    let who = rpcbin.Caller.who()
+    if who.box { "" } else { std.text.lower(who.user_key ?? "") }
+}
+
+/// The Hero this call comes from: nothing when it is this one.
+pub fn peer() -> str needs { rpcbin.Caller } { (rpcbin.Caller.who().router_key ?? "").clone() }
+
+/// To the nearest whole number, a half away from zero.
+pub fn round(v: f64) -> i64 {
+    let whole = v.to_i64()
+    let rest = v - whole.to_f64()
+    if rest >= 0.5 { whole + 1 } else if rest <= -0.5 { whole - 1 } else { whole }
+}
+
+/// A count on the wire is never below zero.
+pub fn count(n: i64) -> u32 { if n < 0 { 0 } else { n.to_u32() } }
+
+pub fn percent(part: f64, whole: f64) -> u32 { if whole > 0.0 { count(round(part / whole * 100.0)) } else { 0 } }
+
+/// Whole days from `a` to `b`; below zero when `b` is earlier.
+pub fn days_between(a: i64, b: i64) -> i64 { round((b - a).to_f64() / DAY.to_f64()) }
+
+priv fn date_of(secs: i64) -> std.time.Date { std.time.civil_from_days(secs / DAY) }
+
+/// For an order by time in which what has no time comes last.
+pub fn time_or_never(t: Option<rpcbin.Time>) -> i64 { if t is .Some(x) { x.secs } else { 9223372036854775807 } }
+
+/// `5 Jan 2027`
+pub fn nice_date(secs: i64) -> str { let d = date_of(secs); "${d.day.to_u64()} ${std.time.month_short(d.month)} ${d.year}" }
+
+pub fn nice_day(t: Option<rpcbin.Time>) -> str { if t is .Some(x) { nice_date(x.secs) } else { "" } }
+
+/// `2027-01`
+pub fn month_of(secs: i64) -> str { let d = date_of(secs); "${d.year}-${if d.month < 10 { "0" } else { "" }}${d.month.to_u64()}" }
+
+/// The first second of the month of `secs`, or of the month `later` months after it.
+pub fn month_start(secs: i64, later: i64) -> i64 {
+    let d = date_of(secs)
+    let first = secs / DAY - (d.day.to_i64() - 1)
+    std.time.days_from_civil(std.time.add_months(std.time.civil_from_days(first), later)) * DAY
+}
+
+/// `12` or `12.5`
+pub fn plain_number(v: f64) -> str {
+    let whole = round(v)
+    let rest = v - whole.to_f64()
+    if rest < 0.000000001 && rest > -0.000000001 { "$whole" } else { std.text.fmt_f64_fixed_ties_even(v, 1) }
+}
+
+/// `0.8`, and `2` for a whole number.
+pub fn number_text(v: f64) -> str { let s = "$v"; if s.ends_with(".0") { s[0..s.len() - 2].clone() } else { s } }
+
+pub fn symbol(currency: str) -> str {
+    let c = std.text.upper(std.text.trim(currency))
+    match c { "EUR" | "" => "€", "USD" => "$$", "GBP" => "£", _ => c }
+}
+
+/// `€12,400` or `CHF 1,200`, in whole units.
+pub fn money_text(currency: str, v: f64) -> str { money_as(currency, v, 1, "") }
+
+/// `€12,400.50`: with cents.
+pub fn money_exact(currency: str, v: f64) -> str {
+    let cents = round((if v < 0.0 { -v } else { v }) * 100.0) % 100
+    money_as(currency, v, 100, if cents < 10 { ".0$cents" } else { ".$cents" })
+}
+
+/// `parts`: into how many the unit is counted. What rounds to nothing has no minus sign.
+priv fn money_as(currency: str, v: f64, parts: i64, tail: str) -> str {
+    let units = round((if v < 0.0 { -v } else { v }) * parts.to_f64())
+    let digits = "${units / parts}"
+    let out = if v < 0.0 && units > 0 { "−" } else { "" }
+    let mark = symbol(currency)
+    out.push(mark)
+    if mark != "€" && mark != "$$" && mark != "£" { out.push(" ") }
+    for i in 0..digits.len() {
+        if i > 0 && (digits.len() - i) % 3 == 0 { out.push(",") }
+        out.push(digits[i..i + 1])
+    }
+    out.push(tail)
+    out
+}

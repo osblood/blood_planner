@@ -1,0 +1,70 @@
+# hero_planner.project — value types shared by every planner domain
+
+ProjectState = "active" | "paused" | "closed"
+
+# lead=project owner, member=contributor, viewer=read-only
+MemberRole = "lead" | "member" | "viewer"
+
+# invited=invite sent, not joined; declined=invite declined; removed=the owner took them out; left=they left
+MemberState = "invited" | "active" | "left" | "declined" | "removed"
+
+# per_use, percent: planned cost entered by hand on the booking
+RateUnit = "one_time" | "hour" | "day" | "week" | "month" | "year" | "per_use" | "percent"
+
+# Category of recorded project decision (focus, purpose, scope, budget, risk or other).
+DecisionKind = "focus" | "purpose" | "scope" | "budget" | "risk" | "other"
+
+# open=accepting ballots, closed=locked with agreed focus decision
+SessionState = "open" | "closed"
+
+# every kind an item ref, link end, booking or ledger entry can name
+ItemKind = "project" | "measure" | "swot" | "milestone" | "requirement" | "deliverable" | "card" | "board" | "member" | "resource" | "cost_center" | "revenue_center" | "entry" | "decision"
+
+ItemRef = {
+  kind: ItemKind
+  sid:  str
+}
+
+CheckItem = {
+  text: str
+  done: bool
+}
+
+# Project purpose statement, scope boundaries and last review record.
+Purpose = {
+  statement:            str
+  in_scope:             [str]
+  out_of_scope:         [str]
+  reviewed_at?:         otime
+  reviewed_by:          [str] # member sids
+  changed_since_review: bool
+}
+
+# the agreed ranking from the last focus session
+Focus = {
+  now:           [ItemRef]
+  next:          [ItemRef]
+  later:         [ItemRef]
+  agreed_at?:    otime
+  decision_sid:  str        # ""=never agreed
+}
+
+# signal thresholds; 0 = use the default
+Thresholds = {
+  due_soon_days:      u32 # default 14
+  load_warn_pct:      u32 # default 100
+  items_per_person:   u32 # open items due in 30d; default 8
+  risk_margin_days:   u32 # default 2
+  budget_warn_pct:    u32 # default 90
+  pace_weeks:         u32 # default 4
+  reminder_days:      u32 # default 3
+}
+
+# One member's now/next/later ranking in a focus session.
+Ballot = {
+  member_sid: str
+  now:        [ItemRef]
+  next:       [ItemRef]
+  later:      [ItemRef]
+  at?:        otime
+}

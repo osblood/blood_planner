@@ -1,0 +1,39 @@
+# hero_planner.resource — people are Members; here places, equipment, services and bookings
+
+# who a booking books
+BookingTarget = "member" | "resource"
+
+# Resource [rootobject]
+# A place, a piece of equipment, a service, or a project's own kind.
+Resource = {
+  project_sid:     str @index @ref(project:Project)
+  name:            str @nonblank
+  description:     str
+  kind:            str = "place"              # open: place, equipment, service, …
+  capacity?:       f64                        # ?=no limit
+  capacity_unit:   str                        # people, desks, units, nodes
+  rate?:           f64
+  rate_unit?:      project:RateUnit
+  currency:        str                        # ""=project currency
+  owner_sid:       str @ref(project:Member)
+  address:         str                        # places
+  cost_center_sid: str @ref(money:CostCenter) # where its planned cost lands; ""=none
+  available_from?: otime
+  available_to?:   otime
+}
+
+# Booking [rootobject]
+# An item uses a person or a resource: how much, from when to when.
+Booking = {
+  project_sid:   str @index @ref(project:Project)
+  item_kind:     project:ItemKind
+  item_sid:      str @index
+  target:        BookingTarget = "member"
+  target_sid:    str @index
+  amount:        f64
+  unit:          str = "day"                  # day, hour, unit, percent, …
+  from?:         otime
+  to?:           otime
+  note:          str
+  planned_cost?: f64                          # ?=amount × rate
+}

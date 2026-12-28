@@ -1,0 +1,192 @@
+/// Money of a project: what a booking costs, budget against spent, and the months.
+namespace planner
+
+pub fn base_currency(d: ProjectData) -> str { let c = std.text.upper(std.text.trim(d.project.currency)); if c.len() == 0 { "EUR" } else { c } }
+
+/// `amount` in the currency of the project; nothing when the project has no rate for it.
+pub fn converted(d: ProjectData, amount: f64, currency: str) -> Option<f64> {
+    let c = std.text.upper(std.text.trim(currency))
+    if c.len() == 0 || c == base_currency(d) { return .Some(amount) }
+    for r in d.currency_rates { if std.text.upper(std.text.trim(r.code)) == c && r.rate > 0.0 { return .Some(amount / r.rate) } }
+    .None
+}
+
+/// Working days in a unit of time, as people write it.
+pub fn unit_days(unit: str) -> Option<f64> {
+    let name = std.text.lower(std.text.trim(unit))
+    while name.ends_with("s") { name = name[0..name.len() - 1].clone() }
+    match name {
+        "hour" | "h" => .Some(0.125),
+        "day" | "d" => .Some(1.0),
+        "week" | "w" => .Some(5.0),
+        "month" | "m" => .Some(20.0),
+        "year" | "y" => .Some(240.0),
+        _ => .None,
+    }
+}
+
+priv fn rate_days(u: planner.project.RateUnit) -> Option<f64> {
+    match u { .Hour => .Some(0.125), .Day => .Some(1.0), .Week => .Some(5.0), .Month => .Some(20.0), .Year => .Some(240.0), _ => .None }
+}
+
+pub struct Cost { pub amount: f64, pub currency: str, pub center: str, pub title: str }
+
+/// What a booking will cost; nothing when nothing gives it a rate.
+pub fn cost_of(d: ProjectData, b: planner.resource.Booking) -> Option<Cost> {
+    let (who, rate, unit, currency, center) = match b.target {
+        .Member => { let .Some(m) = row(d.members, b.target_sid) else { return .None }; (m.name, m.rate, m.rate_unit, m.currency, m.cost_center_sid) },
+        .Resource => { let .Some(r) = row(d.resources, b.target_sid) else { return .None }; (r.name, r.rate, r.rate_unit, r.currency, r.cost_center_sid) },
+    }
+    let title = "$who, ${plain_number(b.amount)} ${b.unit} on ${label_of(d, b.item_kind, b.item_sid)}"
+    if b.planned_cost is .Some(c) { return .Some(Cost { amount: c, currency: "", center, title }) }
+    let .Some(price) = rate else { return .None }
+    let per = unit ?? planner.project.RateUnit.OneTime
+    let cost = if unit_days(b.unit) is .Some(booked) && rate_days(per) is .Some(rated) { b.amount * booked / rated * price } else {
+        match per {
+            .PerUse | .Percent => return .None,
+            .OneTime => if unit_days(b.unit) is .Some(_) { price } else { b.amount * price },
+            _ => b.amount * price,
+        }
+    }
+    // Without a rate it stays in its own currency, and the summary says so.
+    if converted(d, cost, currency) is .Some(v) { .Some(Cost { amount: v, currency: "", center, title }) } else { .Some(Cost { amount: cost, currency: std.text.upper(std.text.trim(currency)), center, title }) }
+}
+
+/// The milestone that the money of an item counts for.
+priv fn Calc.milestone_of(c: Calc, kind: planner.project.ItemKind, sid: str, depth: u64) -> str {
+    if sid.len() == 0 || depth > 8 { return "" }
+    match kind {
+        .Milestone => sid.clone(),
+        .Deliverable => { let to = c.onto(.Deliverable, sid, .ShipsIn); if to.len() > 0 { to[0].sid.clone() } else { "" } },
+        .Requirement => { let by = c.from(.Requirement, sid, .Needs); if by.len() > 0 { by[0].clone() } else { "" } },
+        .Card => {
+            for to in c.onto(.Card, sid, .About) { let m = c.milestone_of(to.kind, to.sid, depth + 1); if m.len() > 0 { return m } }
+            ""
+        },
+        _ => "",
+    }
+}
+
+priv fn source_of(d: ProjectData, e: planner.money.Entry) -> str {
+    if e.source != .Booking { return "other" }
+    if row(d.members, e.resource_sid) is .Some(_) { return "people" }
+    if row(d.resources, e.resource_sid) is .Some(r) { return if r.kind == "service" { "services" } else { "places and equipment" } }
+    "other"
+}
+
+pub fn Calc.money(c: Calc) -> planner.track.MoneySummary {
+    let d = c.d.clone()
+    let unknown: Vec<str> = []
+    let out = planner.track.MoneySummary { currency: base_currency(d) }
+    for x in d.cost_centers {
+        let budget = in_base(d, x.budget, x.currency, mut unknown)
+        out.centers.push(planner.track.CenterUse { sid: sid_of(x), name: x.name.clone(), owner_sid: x.owner_sid.clone(), budget })
+    }
+    let by_milestone: Map<str, f64> = Map.new()
+    let by_source: Map<str, f64> = Map.new()
+    for e in d.entries {
+        let a = in_base(d, e.amount, e.currency, mut unknown)
+        if e.kind == .Revenue { if e.state == .Done { out.revenue_done += a }; continue }
+        for i in 0..out.centers.len() {
+            if out.centers[i].sid != e.center_sid { continue }
+            match e.state { .Done => out.centers[i].spent += a, .Committed => out.centers[i].committed += a, .Planned => out.centers[i].planned += a }
+            break
+        }
+        match e.state { .Done => out.spent += a, .Committed => out.committed += a, .Planned => { out.planned += a; add(mut by_source, source_of(d, e), a) } }
+        if e.state != .Planned {
+            let m = if e.for_kind is .Some(kind) { c.milestone_of(kind, e.for_sid, 0) } else { "" }
+            if m.len() > 0 { add(mut by_milestone, m, a) } else { out.unlinked += a }
+        }
+    }
+    for i in 0..out.centers.len() {
+        let used = out.centers[i].spent + out.centers[i].committed
+        let budget = out.centers[i].budget
+        out.budget += budget
+        out.centers[i].left = budget - used
+        out.centers[i].pct = percent(used, budget)
+        out.centers[i].over = budget > 0.0 && used > budget
+    }
+    for m in d.milestones {
+        let (spent, budget) = (by_milestone.lookup(sid_of(m)) ?? 0.0, m.budget ?? 0.0)
+        out.milestones.push(planner.track.MilestoneUse { sid: sid_of(m), code: m.code.clone(), title: m.title.clone(), budget, spent, pct: percent(spent, budget) })
+    }
+    for x in d.revenue_centers { out.revenue_expected += in_base(d, x.expected, x.currency, mut unknown) }
+    out.forecast_end = out.spent + out.committed + out.planned
+    out.overshoot = out.forecast_end - out.budget
+    out.planned_by_source = [planner.track.SourceTotal { source: s.clone(), amount: by_source.lookup(s) ?? 0.0 } for s in ["people", "places and equipment", "services", "other"]]
+    unknown.sort()
+    out.unconverted = unknown
+    out
+}
+
+priv fn add(mut to: Map<str, f64>, name: str, a: f64) { let had = to.lookup(name) ?? 0.0; let _ = to.insert(name.clone(), had + a) }
+
+/// Nothing for a currency without a rate, and its name in `unknown`.
+priv fn in_base(d: ProjectData, amount: f64, currency: str, mut unknown: Vec<str>) -> f64 {
+    if converted(d, amount, currency) is .Some(v) { return v }
+    let c = std.text.upper(std.text.trim(currency))
+    if !unknown.contains(c) { unknown.push(c) }
+    0.0
+}
+
+pub fn Calc.over_time(c: Calc) -> Vec<planner.track.MonthPoint> {
+    let budget = c.money().budget
+    let (first, last): (Option<i64>, Option<i64>) = (.None, .None)
+    for e in c.d.entries { let t = e.date.secs; if (first ?? t) >= t { first = .Some(t) }; if (last ?? t) <= t { last = .Some(t) } }
+    for m in c.d.milestones { if m.target_date is .Some(t) && (last ?? t.secs) <= t.secs { last = .Some(t.secs) } }
+    let start = if c.d.project.start is .Some(t) { t.secs } else { first ?? c.now - 60 * DAY }
+    if start > c.now { start = c.now }
+    let end = if c.d.project.end is .Some(t) { t.secs } else { last ?? c.now + 180 * DAY }
+    if end < c.now + 30 * DAY { end = c.now + 30 * DAY }
+    let span = (if end - start < DAY { DAY } else { end - start }).to_f64()
+    let out: Vec<planner.track.MonthPoint> = []
+    let month = month_start(start, 0)
+    while month <= end && out.len() < 48 {
+        let next = month_start(month, 1)
+        let gone = ((if next < end { next } else { end }) - start).to_f64() / span
+        let p = planner.track.MonthPoint { month: month_of(month), planned: budget * (if gone < 0.0 { 0.0 } else if gone > 1.0 { 1.0 } else { gone }) }
+        let to_come = 0.0
+        for e in c.d.entries {
+            if e.date.secs >= next { continue }
+            let a = converted(c.d, e.amount, e.currency) ?? 0.0
+            if e.kind == .Cost { if e.state == .Planned { to_come += a } else { p.actual += a } } else if e.state == .Done || month > c.now { p.revenue += a }
+        }
+        p.forecast = p.actual + to_come
+        out.push(p)
+        month = next
+    }
+    out
+}
+
+/// Makes the planned entries of the ledger agree with the bookings. What is committed or done is
+/// history, and stays.
+pub fn sync_bookings(project: str) -> u32 needs { sql.Db, store.Place, std.sys.Clock } fails { rpcbin.Fault } {
+    let d = load(project)?
+    let written: u32 = 0
+    let live: Set<str> = Set.new()
+    for b in d.bookings {
+        let .Some(cost) = cost_of(d, b) else { continue }
+        let sid = sid_of(b)
+        let _ = live.insert(sid.clone())
+        let e = planner.money.Entry {
+            project_sid: project.clone(), date: b.from ?? at(now()), title: cost.title.clone(), kind: .Cost, state: .Planned,
+            amount: round(cost.amount * 100.0).to_f64() / 100.0, currency: cost.currency.clone(), center_sid: cost.center.clone(),
+            for_kind: .Some(b.item_kind), for_sid: b.item_sid.clone(), resource_sid: b.target_sid.clone(), source: .Booking, booking_sid: sid.clone(),
+        }
+        let was: Option<planner.money.Entry> = .None
+        for x in d.entries { if was is .None && x.booking_sid == sid { was = .Some(x.clone()) } }
+        if was is .Some(x) {
+            if x.state != .Planned { continue }
+            let off = x.amount - e.amount
+            let same_day = b.from is .None || x.date == e.date
+            if off < 0.005 && off > -0.005 && std.text.upper(std.text.trim(x.currency)) == e.currency && x.center_sid == e.center_sid && same_day { continue }
+            e.sid = x.sid.clone()
+        }
+        let _ = store.set(e)?
+        written += 1
+    }
+    for e in d.entries {
+        if e.source == .Booking && e.state == .Planned && !live.contains(e.booking_sid) { let _ = store.delete<planner.money.Entry>(sid_of(e))? }
+    }
+    written
+}

@@ -1,0 +1,36 @@
+/// What the domain `plan` does. This file is yours: `oschema` made it once, and never writes it again.
+namespace planner.plan
+
+pub layer PlanApi.Live: PlanApi needs { sql.Db, store.Place, std.sys.Clock } {
+    fn link_add(req: LinkAddReq) -> Link fails { rpcbin.Fault } {
+        let sid = store.sent(Link { project_sid: req.project_sid.clone(), from_kind: req.from.kind, from_sid: req.from.sid.clone(), rel: req.rel, to_kind: req.to.kind, to_sid: req.to.sid.clone() })?
+        store.get(sid)?
+    }
+    fn item_remove(item: planner.project.ItemRef) -> u32 fails { rpcbin.Fault } {
+        let project = planner.project_of(item)?
+        remove(item, project)?
+    }
+}
+
+/// Removes an item with everything that is only there because of it.
+priv fn remove(item: planner.project.ItemRef, project: str) -> u32 needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    let (kind, sid) = (item.kind, item.sid.clone())
+    if kind == .Project { fail store.refused("remove a project with project_remove") }
+    let n: u32 = 1
+    for x in planner.in_project<Link>(project)? {
+        if (x.from_sid == sid && x.from_kind == kind) || (x.to_sid == sid && x.to_kind == kind) { let _ = store.delete<Link>(planner.sid_of(x))?; n += 1 }
+    }
+    for x in planner.in_project<Note>(project)? { if x.item_sid == sid && x.item_kind == kind { let _ = store.delete<Note>(planner.sid_of(x))?; n += 1 } }
+    let bookings: std.Vec<str> = []
+    for x in planner.in_project<planner.resource.Booking>(project)? {
+        if (x.item_sid == sid && x.item_kind == kind) || (x.target_sid == sid && store.word(x.target) == store.word(kind)) { bookings.push(planner.sid_of(x)) }
+    }
+    for b in bookings { let _ = store.delete<planner.resource.Booking>(b)?; n += 1 }
+    for x in planner.in_project<planner.money.Entry>(project)? { if bookings.contains(x.booking_sid) { let _ = store.delete<planner.money.Entry>(planner.sid_of(x))?; n += 1 } }
+    for x in planner.in_project<planner.code.CodeLink>(project)? { if x.item_sid == sid && x.item_kind == kind { let _ = store.delete<planner.code.CodeLink>(planner.sid_of(x))?; n += 1 } }
+    if kind == .Board {
+        for x in planner.in_project<planner.board.Card>(project)? { if x.board_sid == sid { n += remove(planner.item(.Card, planner.sid_of(x)), project)? } }
+    }
+    let _ = planner.drop_item(kind, sid)?
+    n
+}

@@ -1,0 +1,8 @@
+# hero_planner.money — custom RPCs
+
+service MoneyService {
+  version:     "0.2.0"
+  description: "Cost and revenue centers, the ledger of costs and revenues as they happen, and currency rates."
+
+  booking_entries_sync(project_sid: str) -> u32 # rewrites planned entries made from bookings; returns entries written
+}

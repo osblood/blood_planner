@@ -1,0 +1,21 @@
+/// What the domain `todo` does. This file is yours: `oschema` made it once, and never writes it again.
+namespace planner.todo
+
+pub layer TodoApi.Live: TodoApi needs { sql.Db, store.Place, std.sys.Clock } {
+    fn todo_complete(todo_sid: str) -> Todo fails { rpcbin.Fault } {
+        let t = todo_of(todo_sid)?
+        // Done twice keeps the first time.
+        if !t.done { t.done = true; t.done_at = .Some(planner.at(planner.now())); let _ = store.set(t)? }
+        t
+    }
+    fn todo_reopen(todo_sid: str) -> Todo fails { rpcbin.Fault } {
+        let t = todo_of(todo_sid)?
+        if t.done { t.done = false; t.done_at = .None; let _ = store.set(t)? }
+        t
+    }
+}
+
+priv fn todo_of(sid: str) -> Todo needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    if std.text.trim(sid).len() == 0 { fail store.refused("todo_sid is required") }
+    if store.find<Todo>(sid)? is .Some(t) { t } else { fail planner.missing("todo `$sid`") }
+}

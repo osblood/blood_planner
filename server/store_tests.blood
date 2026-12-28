@@ -1,0 +1,90 @@
+/// How rows, index and version stand in SQLite. Everything here is in memory; `integration_test` does
+/// it with files, a real server and a killed one, and lets the SQLite of C judge the file.
+namespace planner
+
+priv fn list(name: str) -> str needs { sql.Db, store.Place, std.sys.Clock } fails { rpcbin.Fault } { store.set(planner.todo.TodoList { name: name.clone() })? }
+
+/// As a call of the server does it: all writes in the one transaction of the call.
+priv fn two_lists(second: str) needs { sql.Db, store.Place, std.sys.Clock } fails { rpcbin.Fault, sql.Error } {
+    sql.tx_write() { tx => provide { sql.InTx(tx.id()) } { let _ = list("test_ first")?; let _ = list(second)? } }?
+}
+
+priv fn lists() -> u64 needs { sql.Db, store.Place } fails { rpcbin.Fault } { store.sids<planner.todo.TodoList>()?.len() }
+
+priv fn domain(oschema: u64, shape: str) -> store.Domain {
+    store.Domain { name: "todo", oschema, shape: shape.clone(), kinds: ["todo", "todo_list"], fields: store.Row.index_fields<planner.todo.Todo>() }
+}
+
+test "a call is written whole, or not at all" {
+    provide { std.sys.Clock.Live, std.sys.Stdio.Capture, sql.sqlite.Memory, store.Place.Is(CONTRACT, 0) } {
+        store.make_tables()?
+        planner.todo.open_rows()?
+        two_lists("test_ second")?
+        assert lists()? == 2
+        let refused: bool = try { two_lists(" ")?; false } catch { rpcbin.Fault { .. } => true, _ => ? }
+        assert refused
+        assert lists()? == 2
+        assert store.index_is_whole("todo", ["todo", "todo_list"])?
+    }
+}
+
+test "a row that is changed or removed has no old place in the index" {
+    provide { std.sys.Clock.Live, std.sys.Stdio.Capture, sql.sqlite.Memory, store.Place.Is(CONTRACT, 0) } {
+        store.make_tables()?
+        planner.todo.open_rows()?
+        let sid = store.set(planner.todo.Todo { title: "test_ a", tags: ["x", "y"] })?
+        let was: Vec<store.Cell> = [store.word_cell("title", "test_ a")]
+        assert store.holders("todo", "todo", was)? == [sid.clone()]
+        let t: planner.todo.Todo = store.get(sid)?
+        t.title = "test_ b"
+        t.tags = ["y"]
+        let _ = store.set(t)?
+        assert store.holders("todo", "todo", was)?.len() == 0
+        assert store.holders("todo", "todo", [store.word_cell("title", "test_ b")])?.len() == 1
+        assert store.holders("todo", "todo", [store.Cell { field: "tags", many: ["x"] }])?.len() == 0
+        assert store.holders("todo", "todo", [store.Cell { field: "tags", many: ["y"] }])?.len() == 1
+        assert store.delete<planner.todo.Todo>(sid)?
+        assert store.holders("todo", "todo", [store.Cell { field: "tags", many: ["y"] }])?.len() == 0
+        assert store.index_is_whole("todo", ["todo", "todo_list"])?
+    }
+}
+
+test "an index that lost a row, or has another form, is made again at the start" {
+    provide { std.sys.Clock.Live, std.sys.Stdio.Capture, sql.sqlite.Memory, store.Place.Is(CONTRACT, 0) } {
+        store.make_tables()?
+        planner.todo.open_rows()?
+        let _ = list("test_ a")?
+        let _ = sql"DELETE FROM osis_ix_1_doc".exec()?
+        assert !store.index_is_whole("todo", ["todo", "todo_list"])?
+        planner.todo.open_rows()?
+        assert store.index_is_whole("todo", ["todo", "todo_list"])?
+        assert store.holders("todo", "todo_list", [store.word_cell("name", "test_ a")])?.len() == 1
+        // Nothing to do the second time, and all of it when the form of a row is another one.
+        let .Some(m) = store.made_by("todo")? else { fail store.refused("no version is written down") }
+        assert !store.open(domain(m.oschema.to_u64(), m.shape))?
+        assert store.open(domain(9, "other"))?
+    }
+}
+
+test "rows of a newer oschema are refused" {
+    provide { std.sys.Clock.Live, std.sys.Stdio.Capture, sql.sqlite.Memory, store.Place.Is(CONTRACT, 0) } {
+        store.make_tables()?
+        let _ = store.open(domain(9000, "x"))?
+        let said: str = try { planner.todo.open_rows()?; "opened" } catch { rpcbin.Fault { text, .. } => text }
+        assert said.contains("were written by oschema 9000")
+    }
+}
+
+test "a row that cannot be read does not keep the others out of the index" {
+    provide { std.sys.Clock.Live, std.sys.Stdio.Capture, sql.sqlite.Memory, store.Place.Is(CONTRACT, 0) } {
+        store.make_tables()?
+        planner.todo.open_rows()?
+        let bad = list("test_ bad")?
+        let _ = list("test_ good")?
+        let _ = sql"UPDATE osis_kv SET value = ${sql.bytes([1, 2, 3])} WHERE key LIKE ${"%:$bad"}".exec()?
+        let _ = sql"DELETE FROM osis_ix_1_doc".exec()?
+        planner.todo.open_rows()?
+        assert store.holders("todo", "todo_list", [store.word_cell("name", "test_ good")])?.len() == 1
+        assert store.holders("todo", "todo_list", [store.word_cell("name", "test_ bad")])?.len() == 0
+    }
+}

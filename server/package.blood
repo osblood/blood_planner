@@ -1,0 +1,14 @@
+/// hero_planner in Blood: the example of how a service is made from its schemas.
+Package {
+    name: "planner"
+    entry: "planner.main"
+    // `mallopt`: see memory.blood. `hero_carried_*`: services/hero_planner in the program, from `oschema meta`.
+    ffi: Ffi { symbols: ["mallopt", "hero_carried_*"], common: Link { c_sources: ["gen/carried.c"], include_dirs: ["gen"] } }
+    deps: [
+        Dep { name: "rpcbin" },
+        Dep { name: "command_line" },
+        Dep { name: "store", caps: [.Clock, .Fs, .Stdio] },
+        Dep { name: "sql", source: .Blood, caps: [.Clock] },
+        Dep { name: "sql.sqlite", source: .Blood, caps: [.Clock, .Fs, .Stdio] },
+    ]
+}

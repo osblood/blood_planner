@@ -1,0 +1,24 @@
+/// The rules of `plan` that its schema cannot say. This file is yours: `oschema` made it once.
+///
+/// `fn before(was: Option<Self>, mut x: Self) fails { rpcbin.Fault }` looks at a row before it is
+/// written: it refuses the row, or puts it right. `fn same(x: Self) -> Vec<store.Cell>` says which
+/// values make two rows the same one. Without them a type has only the rules of the schema.
+namespace planner.plan
+
+impl store.Rules for Deliverable {}
+impl store.Rules for Link {
+    fn before(mut x: Self) fails { rpcbin.Fault } {
+        let (from, to) = (std.text.trim(x.from_sid), std.text.trim(x.to_sid))
+        if from.len() == 0 || to.len() == 0 { fail store.refused("both ends of a link need a sid") }
+        if from == to && x.from_kind == x.to_kind { fail store.refused("an item cannot link to itself") }
+    }
+    /// The same link twice is one row.
+    fn same(x: Self) -> std.Vec<store.Cell> {
+        [store.word_cell("project_sid", x.project_sid), store.word_cell("from_sid", x.from_sid), store.word_cell("to_sid", x.to_sid)]
+    }
+    fn is_same(x: Self, other: Self) -> bool { x.from_kind == other.from_kind && x.rel == other.rel && x.to_kind == other.to_kind }
+}
+impl store.Rules for Milestone {}
+impl store.Rules for Note {}
+impl store.Rules for Requirement {}
+impl store.Rules for Swot {}

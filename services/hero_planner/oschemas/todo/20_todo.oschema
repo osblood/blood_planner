@@ -1,0 +1,13 @@
+# hero_planner.todo — Todo
+
+# Single personal task with completion state, deadline, priority and tags. [rootobject]
+Todo = {
+  todo_list_sid: str @index @ref(TodoList, restrict) # ""=no list
+  title:         str @nonblank @index
+  body:          str                                 # ""=none
+  done:          bool @index                         # mutate via todo_complete/todo_reopen to sync done_at
+  done_at?:      otime                               # ?=not done
+  due_at?:       otime                               # ?=none (unindexed)
+  priority:      TodoPriority = "normal" @index
+  tags:          [str] @index                        # []=none
+}

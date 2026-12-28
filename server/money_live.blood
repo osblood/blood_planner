@@ -1,0 +1,6 @@
+/// What the domain `money` does. This file is yours: `oschema` made it once, and never writes it again.
+namespace planner.money
+
+pub layer MoneyApi.Live: MoneyApi needs { sql.Db, store.Place, std.sys.Clock } {
+    fn booking_entries_sync(project_sid: str) -> u32 fails { rpcbin.Fault } { planner.sync_bookings(project_sid)? }
+}

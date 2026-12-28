@@ -1,0 +1,125 @@
+/// The planner test from Blood:
+///
+///     compat run SERVICE [fresh]     does every step on that service, and prints the answers
+///     compat same FILE FILE [NAME]   compares what two runs printed; in NAME the amount of this moment may differ
+///     compat fill SERVICE N          writes N rows by 16 writers at once, and looks whether all are there
+///     compat large SERVICE           writes a row of 4 MB, and reads it back
+///     compat crash SERVICE           writes until the server is killed, and looks what was lost
+///     compat meta SERVICE            asks for its hash, its methods and its files, and looks whether they belong together
+///     compat leave SERVICE           makes the demo project and some rows, and leaves them
+///     compat exports SERVICE         prints everything that the service has
+namespace compat
+
+priv fn session_of(service: str) -> Vec<u8> needs { std.sys.Net, std.sys.Env } fails { rpcbin.Fault } {
+    provide { rpcbin.Sessions.Remote(rpcbin.router()) } { rpcbin.Sessions.session_open_local(rpcbin.LocalSession { service: service.clone() })?.rpc_session.bytes }
+}
+
+priv fn peer_of(service: str) -> rpcbin.Peer needs { std.sys.Net, std.sys.Env } fails { rpcbin.Fault } {
+    rpcbin.Peer { service: service.clone(), path: rpcbin.socket_of(service), session: session_of(service)? }
+}
+
+priv fn run(service: str, fresh: bool) -> u8 needs { std.sys.Net, std.sys.Env, std.sys.Stdio, std.sys.Clock } fails { rpcbin.Fault } {
+    let peer = peer_of(service)?
+    let started = std.sys.Clock.now()
+    let log = provide {
+            planner.board.BoardRows.Remote(peer),
+            planner.board.BoardApi.Remote(peer),
+            planner.money.MoneyRows.Remote(peer),
+            planner.money.MoneyApi.Remote(peer),
+            planner.plan.PlanRows.Remote(peer),
+            planner.plan.PlanApi.Remote(peer),
+            planner.project.ProjectRows.Remote(peer),
+            planner.project.ProjectApi.Remote(peer),
+            planner.report.ReportApi.Remote(peer),
+            planner.resource.ResourceRows.Remote(peer),
+            planner.system.SystemApi.Remote(peer),
+            planner.todo.TodoRows.Remote(peer),
+            planner.todo.TodoApi.Remote(peer),
+            planner.track.TrackApi.Remote(peer),
+            planner.work.WorkApi.Remote(peer),
+    } { run_steps(fresh) }
+    std.sys.Stdio.eprintln("${log.steps} steps, ${log.wrong} wrong, ${(std.sys.Clock.now() - started) / 1000000} ms")
+    if log.wrong == 0 { 0 } else { 1 }
+}
+
+/// What hero_router asks of a service that it does not know yet.
+priv fn meta(service: str) -> u8 needs { std.sys.Net, std.sys.Env, std.sys.Stdio } fails { rpcbin.Fault, rpcbin.BadMeta } {
+    let path = rpcbin.socket_of(service)
+    let hash = rpcbin.ask_meta(path, rpcbin.META_HASH)?
+    let files = rpcbin.unpack_meta(rpcbin.ask_meta(path, rpcbin.META_FILES)?, hash)?
+    let api = std.text.from_utf8(rpcbin.ask_meta(path, rpcbin.META_API)?) ?? ""
+    let methods = api.split("\"x-crud-kind\":").len() - 1
+    let refused = (try rpcbin.ask_meta(path, 9)) is .Err(_)
+    std.sys.Stdio.eprintln("hash ${rpcbin.hex(hash)[0..16]}, ${files.len()} files, ${api.len()} bytes about its methods, $methods of them made for rows")
+    if refused && files.len() > 0 && methods > 0 { 0 } else { 1 }
+}
+
+/// Where two answers part, with a bit of what is around it.
+priv fn around(line: str, at: u64) -> str {
+    let from = if at > 60 { at - 60 } else { 0 }
+    let upto = if at + 80 < line.len() { at + 80 } else { line.len() }
+    std.text.from_utf8_lossy(std.bytes.of_str(line)[from..upto])
+}
+
+/// A line without its first `planned` number: how much of this month is still to come, which is another
+/// cent every few seconds. All the rest of the line stays.
+priv fn without_now(line: str) -> str {
+    let parts = line.split("planned:")
+    let out = ""
+    for i in 0..parts.len() {
+        if i == 0 { out.push(parts[0]); continue }
+        out.push("planned:")
+        let from: u64 = 0
+        if i == 1 { while from < parts[1].len() && parts[1].byte(from) != 44 { from += 1 } }
+        out.push(parts[i][from..parts[i].len()])
+    }
+    out
+}
+
+/// `not_now`: the name of the answer in which [[without_now]] is compared. "" compares all as it is.
+priv fn same(a: str, b: str, not_now: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let left = [x.clone() for x in std.sys.Fs.read_text(a)?.split("\n") if x.len() > 0]
+    let right = [x.clone() for x in std.sys.Fs.read_text(b)?.split("\n") if x.len() > 0]
+    let (other, left_out) = (0u64, 0u64)
+    let both = if left.len() < right.len() { left.len() } else { right.len() }
+    for i in 0..both {
+        let (x, y) = (left[i].clone(), right[i].clone())
+        if x == y { continue }
+        if not_now != "" && x.starts_with("$not_now = ") && y.starts_with("$not_now = ") && without_now(x) == without_now(y) { left_out += 1; continue }
+        other += 1
+        let k: u64 = 0
+        while k < x.len() && k < y.len() && x.byte(k) == y.byte(k) { k += 1 }
+        std.sys.Stdio.eprintln("line ${i + 1}, sign $k\n  $a: ${around(x, k)}\n  $b: ${around(y, k)}")
+    }
+    if left.len() != right.len() { std.sys.Stdio.eprintln("$a has ${left.len()} answers, $b has ${right.len()}") }
+    std.sys.Stdio.eprintln("${both - other - left_out} of $both answers are the same${if left_out > 0 { ", and `$not_now` but for the cents of the moment" } else { "" }}")
+    if other == 0 && left.len() == right.len() && both > 0 { 0 } else { 1 }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let args = std.os.args()
+        try {
+            if args.len() >= 2 && args[0] == "run" { return run(args[1], args.len() > 2 && args[2] == "fresh")? }
+            if args.len() >= 3 && args[0] == "same" { return same(args[1], args[2], if args.len() > 3 { args[3].clone() } else { "" })? }
+            if args.len() == 3 && args[0] == "fill" { return fill(peer_of(args[1])?, std.text.parse_u64(args[2]) ?? 0)? }
+            if args.len() == 2 {
+                match args[0] {
+                    "large" => return large(peer_of(args[1])?)?,
+                    "crash" => return crash(peer_of(args[1])?)?,
+                    "meta" => return meta(args[1])?,
+                    "leave" => return leave(peer_of(args[1])?)?,
+                    "exports" => return exports(peer_of(args[1])?)?,
+                    _ => (),
+                }
+            }
+            std.sys.Stdio.eprintln("compat run SERVICE [fresh] | same FILE FILE | fill SERVICE N | large SERVICE | crash SERVICE | meta SERVICE | leave SERVICE | exports SERVICE")
+            2
+        } catch {
+            rpcbin.Fault { text, .. } => { std.sys.Stdio.eprintln(text); 1 },
+            rpcbin.BadMeta { what } => { std.sys.Stdio.eprintln(what); 1 },
+            std.sys.IoError { kind, path } => { std.sys.Stdio.eprintln("$path: $kind"); 1 },
+            std.Malformed { .. } => { std.sys.Stdio.eprintln("a file is not UTF-8"); 1 },
+        }
+    }
+}

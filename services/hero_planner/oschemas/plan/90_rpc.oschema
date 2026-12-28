@@ -1,0 +1,16 @@
+# hero_planner.plan — custom RPCs
+
+LinkAddReq = {
+  project_sid: str
+  from:        project:ItemRef
+  rel:         Rel
+  to:          project:ItemRef
+}
+
+service PlanService {
+  version:     "0.2.0"
+  description: "The method chain of a project: SWOT, milestones, requirements, deliverables, their typed links and notes."
+
+  link_add(req: LinkAddReq)          -> Link # idempotent: the same link twice returns the first
+  item_remove(item: project:ItemRef) -> u32  # deletes any item with its links, notes, bookings, code links; returns rows deleted
+}

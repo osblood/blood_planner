@@ -1,0 +1,35 @@
+# hero_planner.report — reports built from a project
+
+# weekly=signals, changes, focus; status=purpose to money; full=every item and link
+ReportKind = "weekly" | "status" | "full"
+
+ReportBuildReq = {
+  project_sid: str
+  kind:        ReportKind
+}
+
+# Paths to generated report artifacts on disk; ""=format not built.
+ReportOutput = {
+  project_sid: str
+  kind:        ReportKind
+  md_path:     str
+  out_path:    str
+  pdf_path:    str  # ""=not built
+  docx_path:   str  # ""=not built
+  ebook_path:  str  # ""=not built
+}
+
+ArtifactDownload = {
+  filename:       str
+  mime_type:      str
+  content_base64: str
+}
+
+service ReportService {
+  version:     "0.2.0"
+  description: "Project reports: weekly, status and full, built as Markdown, PDF, DOCX and HTML ebook."
+
+  report_markdown(req: ReportBuildReq) -> str              @readonly # the report as Markdown, fast
+  report_build(req: ReportBuildReq)    -> ReportOutput     # md + PDF + DOCX + ebook; SLOW
+  report_download(path: str)           -> ArtifactDownload @readonly # abs path under $PATH_VAR/hero_planner/reports/<vault>
+}

@@ -1,0 +1,6 @@
+# hero_planner.resource — custom RPCs
+
+service ResourceService {
+  version:     "0.2.0"
+  description: "Places, equipment and services of a project, and the bookings of people and resources on items."
+}

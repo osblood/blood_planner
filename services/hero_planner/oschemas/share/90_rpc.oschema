@@ -1,0 +1,84 @@
+# hero_planner.share — requests, views and the service
+
+ShareInviteReq = {
+  project_sid: str
+  address:     str        # <user_key>@<hero>: an accepted contact on another Hero
+  person:      str        # user_key; ""=the user part of address
+  name:        str        # how the project names them; ""=the contact's name Communicator knows, else the address
+  role:        project:MemberRole
+}
+
+SharePerson = {
+  member_sid: str
+  name:       str
+  role:       project:MemberRole
+  state:      project:MemberState
+  address:    str   # "" on a copy (addresses do not travel)
+  owner:      bool  # the project's owner
+  me:         bool  # the caller
+  delivery:   str   # owner side: "not_delivered" when Communicator gave up on this invited person's invite (expired or refused); ""=otherwise
+}
+
+ProjectHome = {
+  project_sid: str        # local sid; ""=joining
+  name:        str
+  mine:        bool       # true=this Hero owns it
+  owner_name:  str        # ""=mine
+  role:        project:MemberRole # the caller's role
+  state:       CopyState  # mine: "active"
+  ended:       CopyEnd    # mine: "none"
+  shared:      bool       # mine: someone on another Hero is invited or active
+}
+
+Invitation = {
+  invite_sid:    str
+  project_name:  str
+  owner_name:    str
+  owner_address: str
+  role:          project:MemberRole
+  received_at?:  otime
+}
+
+ShareHome = {
+  mine:        [ProjectHome]  # by name
+  shared:      [ProjectHome]  # active first, then joining, behind, ended; each by name
+  invitations: [Invitation]   # pending, oldest first
+}
+
+MemberRoleReq = {
+  member_sid: str
+  role:       project:MemberRole
+}
+
+ShareStatus = {
+  project_sid:   str
+  mine:          bool
+  shared:        bool
+  role:          project:MemberRole
+  state:         CopyState
+  ended:         CopyEnd
+  owner_name:    str            # ""=mine
+  can_edit:      bool           # mine, or an active copy with role member or lead
+  sending:       [str]          # local sids with a change in state sending
+  not_delivered: [str]          # local sids with a change in state not_delivered
+  refusals:      [ShareRefusal] # newest first, last 24 h
+  note:          str            # the banner sentence; ""=none
+}
+
+service ShareService {
+  version:     "0.1.0"
+  description: "Sharing a project with people on other Heroes: invites, copies, and the messages between them."
+
+  share_home()                          -> ShareHome           # My projects, Shared with me, Invitations; joins invites accepted elsewhere
+  share_invite(req: ShareInviteReq)     -> SharePerson         # owner only; adds or re-invites the member and sends the invite
+  share_people(project_sid: str)        -> [SharePerson] @readonly # owner first, then by name
+  share_role_set(req: MemberRoleReq)    -> SharePerson         # owner only
+  share_remove(member_sid: str)         -> SharePerson         # owner only; state removed
+  share_join(invite_sid: str)           -> ProjectHome         # accepts the invite and asks the owner for the project
+  share_decline(invite_sid: str)        -> bool                # declines the invite
+  share_leave(project_sid: str)         -> ProjectHome         # a copy: tells the owner, the copy ends read-only
+  share_status(project_sid: str)        -> ShareStatus @readonly # for the open project
+  share_refusals_clear(project_sid: str) -> u32                # deletes the copy's refusals; returns how many
+
+  service_message_receive(msg: ServiceMessageIn) -> ServiceMessageAck # Communicator's hook; the box only
+}

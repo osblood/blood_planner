@@ -1,0 +1,19 @@
+# hero_planner.plan — Swot
+
+# Swot [rootobject]
+# A strength, weakness, opportunity or threat; weaknesses and threats are the risk register.
+Swot = {
+  project_sid:   str @index @ref(project:Project)
+  code:          str                       # S1, W2, O1, T4
+  kind:          SwotKind @index
+  title:         str @nonblank
+  description:   str
+  impact:        u8                        # 1-4; 0=n/a
+  likelihood:    u8                        # 1-4; 0=n/a
+  response:      SwotResponse = "none"
+  response_note: str
+  owner_sid:     str @ref(project:Member)  # member; ""=none
+  review_by?:    otime
+  state:         SwotState = "open"
+  position:      u32
+}

@@ -1,0 +1,11 @@
+/// What the domain `code` does. This file is yours: `oschema` made it once, and never writes it again.
+namespace planner.code
+
+pub layer CodeApi.Live: CodeApi {
+    fn foundry_repos() -> std.Vec<FoundryRepo> fails { rpcbin.Fault } { rpcbin.not_made("foundry_repos")? }
+    fn foundry_files(req: FilesReq) -> std.Vec<FileInfo> fails { rpcbin.Fault } { rpcbin.not_made("foundry_files")? }
+    fn foundry_file(req: FileReadReq) -> FileView fails { rpcbin.Fault } { rpcbin.not_made("foundry_file")? }
+    fn code_repos(project_sid: str) -> std.Vec<RepoView> fails { rpcbin.Fault } { rpcbin.not_made("code_repos")? }
+    fn code_item(item: planner.project.ItemRef) -> std.Vec<CodeLinkView> fails { rpcbin.Fault } { rpcbin.not_made("code_item")? }
+    fn code_check(project_sid: str) -> std.Vec<LinkProblem> fails { rpcbin.Fault } { rpcbin.not_made("code_check")? }
+}

@@ -1,0 +1,22 @@
+# The Rust client of the planner test. It is no part of any service: it is here because its client is
+# made by the macro from the same `.oschema` files as the Blood server.
+[package]
+name = "planner_test"
+version = "0.1.0"
+edition = "2024"
+
+[workspace]
+
+[dependencies]
+herolib_macros = { git = "https://forge.ourworld.tf/lhumina_code/hero_lib_osis.git", branch = "development" }
+herolib_oschema = { git = "https://forge.ourworld.tf/lhumina_code/hero_lib_osis.git", branch = "development" }
+herolib_openrpc = { git = "https://forge.ourworld.tf/lhumina_code/hero_lib.git", branch = "development" }
+herolib_core = { git = "https://forge.ourworld.tf/lhumina_code/hero_lib.git", branch = "development" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+
+# Only the test itself: it is built often and runs once.
+[profile.release.package.planner_test]
+opt-level = 0
+codegen-units = 16

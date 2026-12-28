@@ -1,0 +1,16 @@
+/// What the domain `share` does. This file is yours: `oschema` made it once, and never writes it again.
+namespace planner.share
+
+pub layer ShareApi.Live: ShareApi {
+    fn share_home() -> ShareHome fails { rpcbin.Fault } { rpcbin.not_made("share_home")? }
+    fn share_invite(req: ShareInviteReq) -> SharePerson fails { rpcbin.Fault } { rpcbin.not_made("share_invite")? }
+    fn share_people(project_sid: str) -> std.Vec<SharePerson> fails { rpcbin.Fault } { rpcbin.not_made("share_people")? }
+    fn share_role_set(req: MemberRoleReq) -> SharePerson fails { rpcbin.Fault } { rpcbin.not_made("share_role_set")? }
+    fn share_remove(member_sid: str) -> SharePerson fails { rpcbin.Fault } { rpcbin.not_made("share_remove")? }
+    fn share_join(invite_sid: str) -> ProjectHome fails { rpcbin.Fault } { rpcbin.not_made("share_join")? }
+    fn share_decline(invite_sid: str) -> bool fails { rpcbin.Fault } { rpcbin.not_made("share_decline")? }
+    fn share_leave(project_sid: str) -> ProjectHome fails { rpcbin.Fault } { rpcbin.not_made("share_leave")? }
+    fn share_status(project_sid: str) -> ShareStatus fails { rpcbin.Fault } { rpcbin.not_made("share_status")? }
+    fn share_refusals_clear(project_sid: str) -> u32 fails { rpcbin.Fault } { rpcbin.not_made("share_refusals_clear")? }
+    fn service_message_receive(msg: ServiceMessageIn) -> ServiceMessageAck fails { rpcbin.Fault } { rpcbin.not_made("service_message_receive")? }
+}
