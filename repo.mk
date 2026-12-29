@@ -22,7 +22,7 @@ contract: ## Copy the contract again from ../hero_planner, but for guest, peers 
 .PHONY: app app-run app-test install-app
 app: libs ## The window, in target/planner_ui
 	@mkdir -p target
-	@$(BLOOD) build planner_ui.main -o target/planner_ui.new && mv -f target/planner_ui.new target/planner_ui
+	@$(BLOOD_LIB)/scripts/build_window.py planner_ui.main target/planner_ui.new && mv -f target/planner_ui.new target/planner_ui
 
 install-app: app ## Build the window and put it in ~/hero/bin, as hplanner_ui
 	@mkdir -p $(BIN) && cp target/planner_ui $(BIN)/hplanner_ui.new && mv -f $(BIN)/hplanner_ui.new $(BIN)/hplanner_ui
