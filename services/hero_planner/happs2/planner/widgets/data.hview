@@ -5,7 +5,7 @@
 fn day(t: int) -> int = t / 86400
 fn iso(t: int) -> string = string(timestamp(t)).substring(0, 10)
 fn nice(t: int) -> string = date.nice(iso(t))
-fn days_to(t: int) -> int = day(t) - day(ui.now)
+fn days_to(t: int) -> int = day(t) - day(int(ui.now))
 fn is_late(t: int) -> bool = t != null && days_to(t) < 0
 fn when(t: int) -> string = cel.bind(n, days_to(t), \
     n == 0 ? "Today" : n == 1 ? "Tomorrow" : n == -1 ? "1 day late" : n < 0 && n > -60 ? string(0 - n) + " days late" : n > 0 && n < 15 ? "In " + string(n) + " days" : nice(t))

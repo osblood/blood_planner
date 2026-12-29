@@ -9,7 +9,7 @@ component Today(projects: [{}], mine: [{}], todos: [{}], loading: bool = false)
     let active = projects.filter(p, p.state == "active")
     let late = active.map(p, p.over.?signal_count.orValue(0)).sum()
     let due = todos.filter(t, !t.done && t.?due_at.hasValue() && days_to(t.due_at) <= 0).size()
-    Title "Today" note=(nice(ui.now) + " · " + (late == 0 ? "nothing needs your attention" : string(late) + (late == 1 ? " thing needs" : " things need") + " your attention"))
+    Title "Today" note=(nice(int(ui.now)) + " · " + (late == 0 ? "nothing needs your attention" : string(late) + (late == 1 ? " thing needs" : " things need") + " your attention"))
         Button "New project" icon="plus" tone=primary
             on click: emit open(kind="project", sid="")
     if loading

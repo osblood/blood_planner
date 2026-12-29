@@ -78,7 +78,7 @@ action attach(link: {}) = call blood_planner.plan.link_add(req=link)
         toast success "Attached"
 
 every 1s
-    if gone_at > 0 && ui.now > gone_at + 8
+    if gone_at > 0 && int(ui.now) > gone_at + 8
         set gone = {}
         set gone_at = 0
 
@@ -134,7 +134,7 @@ if edit.kind != "" && (ready || edit.kind == "todo" || edit.sid == "" || !at_pro
             toast success (!fresh ? "Saved" : kind == "project" ? "Created\nYour board is ready: add the first card." : "Created")
         on removed
             open(kind="", of="", at="")
-            if kind == "todo": set gone = row; set gone_at = ui.now
+            if kind == "todo": set gone = row; set gone_at = int(ui.now)
             if kind != "todo": toast "Deleted"
             if kind == "project"
                 set page = "projects"

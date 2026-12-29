@@ -43,12 +43,12 @@ fn blank(kind: string, at: string, d: {}, board: string) -> {} = cel.bind(b, d.?
     (kind in ["project", "todo"] ? {} : {project_sid=d.project.sid}).merge({
         "project": {name="", description="", currency="EUR", why="", lead=""}, \
         "card": {code="", title="", notes="", owner_sid="", due=null, checklist=[], board_sid=b.sid, column=(at.contains("|") ? at.split("|").last().orValue("") : size(b.columns) > 0 ? b.columns[0].name : "")}, \
-        "milestone": {code="", title="", description="", owner_sid="", state="planned", target_date=ui.now + 30 * 86400}, \
+        "milestone": {code="", title="", description="", owner_sid="", state="planned", target_date=int(ui.now) + 30 * 86400}, \
         "deliverable": {code="", title="", description="", owner_sid="", state="planned", due=null, checklist=[]}, \
         "requirement": {code="", title="", description="", owner_sid="", priority="should", due=null, criteria=[]}, \
         "swot": {code="", title="", description="", owner_sid="", kind=(at == "" || at.contains(":") ? "strength" : at), impact=0, likelihood=0, response="none", response_note="", state="open", review_by=null}, \
         "member": {name="", about="", email="", role="member", capacity_days=20}, \
-        "entry": {title="", note="", kind="cost", state="done", amount="", currency=d.?project.?currency.orValue(""), center_sid="", resource_sid="", booking_sid="", date=ui.now}, \
+        "entry": {title="", note="", kind="cost", state="done", amount="", currency=d.?project.?currency.orValue(""), center_sid="", resource_sid="", booking_sid="", date=int(ui.now)}, \
         "cost_center": {name="", description="", owner_sid="", budget=""}, \
         "todo": {title="", body="", priority="normal", due_at=null}}[kind]))
 
@@ -166,7 +166,7 @@ component Editor(kind: string, sid: string, at: string = "", project: {} = {}, d
             elif f[2] == "day" || f[2] == "date"
                 if f[2] == "day"
                     Switch f[1] value=(form[f[0]] != null)
-                        on change: set form[f[0]] = value ? ui.now + 7 * 86400 : null
+                        on change: set form[f[0]] = value ? int(ui.now) + 7 * 86400 : null
                 if form[f[0]] != null
                     DateInput value=iso(form[f[0]]) width="fill"
                         on change: set form[f[0]] = int(timestamp(value))
