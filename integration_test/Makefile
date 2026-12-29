@@ -12,7 +12,7 @@ SOCKET := $(HOME)/hero/var/sockets/local/$(SERVICE)/rpc_bin.sock
 # Every run has a file of its own.
 NR := $(shell date +%Y%m%d_%H%M%S)
 FILE := $(DATA)/$(NR)_integration.sqlite
-SERVER := $(BIN)/blood_planner --server $(SERVICE) $(FILE)
+SERVER := $(BIN)/hplanner_server --server $(SERVICE) $(FILE)
 ROWS ?= 4000
 export ROWS
 
@@ -80,6 +80,6 @@ memory: ## how much memory it uses, and the Rust planner with the same work
 		./memory.sh "Rust planner" test_hero_planner_rust hero_planner $${F}_rust.sqlite $(JUDGE) $${F}_rust.sqlite > ../target/memory_rust.txt 2>&1 & rust=$$!; \
 	fi; \
 	good=0; \
-	./memory.sh "Blood planner" $(SERVICE) $(SERVICE) $${F}_blood.sqlite $(BIN)/blood_planner --server $(SERVICE) $${F}_blood.sqlite || good=1; \
+	./memory.sh "Blood planner" $(SERVICE) $(SERVICE) $${F}_blood.sqlite $(BIN)/hplanner_server --server $(SERVICE) $${F}_blood.sqlite || good=1; \
 	if [ -n "$${rust:-}" ]; then wait $$rust || good=1; cat ../target/memory_rust.txt; fi; \
 	exit $$good
