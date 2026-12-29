@@ -11,7 +11,7 @@ LIB = os.environ.get("BLOOD_LIB") or os.path.expanduser("~/hero/code/blood_lib")
 sys.path.insert(0, f"{LIB}/testing")
 from blood_ui import Ui
 
-WINDOW, PROJECT, TODO = "test_planner_app", f"test_window_{os.getpid()}", f"test_todo_{os.getpid()}"
+WINDOW, PROJECT, TODO = "test_planner_ui", f"test_window_{os.getpid()}", f"test_todo_{os.getpid()}"
 
 
 class Window:

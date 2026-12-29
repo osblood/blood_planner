@@ -1,5 +1,5 @@
 /// The panel at the right, in which everything is made and changed.
-namespace planner_app
+namespace planner_ui
 
 pub fn noun(k: Kind) -> str {
     match k { .Project => "project", .Card => "card", .Milestone => "milestone", .Deliverable => "deliverable", .Requirement => "requirement", .Member => "person", .Entry => "entry", .Center => "budget", .Todo => "to-do", .Swot => "SWOT item" }

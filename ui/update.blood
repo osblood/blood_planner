@@ -1,5 +1,5 @@
 /// What happens on each message.
-namespace planner_app
+namespace planner_ui
 
 /// What the messages ask of the service. In the window that is the real one, in the tests one in memory.
 pub fn work(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>)

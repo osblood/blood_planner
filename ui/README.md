@@ -1,6 +1,6 @@
 # The planner in a window
 
-`planner_app`, a native window on the service `blood_planner` of this Hero, made with
+`planner_ui`, a native window on the service `blood_planner` of this Hero, made with
 [BloodHeroUI](https://porabuild.com/bloodheroui/).
 
 ```bash

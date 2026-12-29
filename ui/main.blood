@@ -1,5 +1,5 @@
-/// `planner_app`: the window on the planner of this Hero.
-namespace planner_app
+/// `planner_ui`: the window on the planner of this Hero.
+namespace planner_ui
 
 priv const WAYS: u64 = 2
 
@@ -34,7 +34,7 @@ priv fn step(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys.Net
 
 pub fn main() -> u8 {
     provide { std.sys.Host, ui.WindowHost, std.tasks.PoolTasks } {
-        if command_line.standard(command_line.About { name: "planner_app", version: "0.1.0", line: "Projects, boards, plans, money and to-dos of the planner of this Hero", serves: false, window: true }, std.os.args()) is .Some(code) { return code }
+        if command_line.standard(command_line.About { name: "hplanner_ui", version: "0.1.0", line: "Projects, boards, plans, money and to-dos of the planner of this Hero", serves: false, window: true }, std.os.args()) is .Some(code) { return code }
         let s = State.new(std.sys.Env.var("PLANNER_SERVICE") ?? "blood_planner", true)
         s.socket = rpcbin.socket_of(s.service)
         s.router = rpcbin.router()

@@ -1,6 +1,6 @@
 /// The parts that can be wrong without a window: where a card falls, what links with what, and how
 /// a day is said.
-namespace planner_app
+namespace planner_ui
 
 const DAY: i64 = 86400
 

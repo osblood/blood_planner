@@ -1,5 +1,5 @@
 /// The pages that are about everything: home, the projects and the to-dos.
-namespace planner_app
+namespace planner_ui
 
 priv fn greeting(now: i64) -> str {
     let d = std.time.civil_from_days(now / planner.DAY)

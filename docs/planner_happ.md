@@ -1,7 +1,7 @@
 # The Planner Happ
 
 `services/hero_planner/happs2/planner` is the planner for the Blood Navigator: the same screens as the native window in
-`desktop/`, written in hview, on the live service. It goes in the binary, and hnav opens it out of there:
+`ui/`, written in hview, on the live service. It goes in the binary, and hnav opens it out of there:
 
 ```bash
 hnav --app blood_planner/planner
@@ -20,4 +20,4 @@ hnav --app blood_planner/planner
 | `widgets/editor.hview` | The panel in which a card is written |
 | `widgets/parts.hview` | Small pieces that all of them use |
 
-`python3 examples/test/planner_test.py` in blood_navigator does with it what `desktop/test/window_test.py` does here.
+`python3 examples/test/planner_test.py` in blood_navigator does with it what `ui/test/window_test.py` does here.

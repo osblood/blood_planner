@@ -1,5 +1,5 @@
 /// What is asked of the service. Nothing here knows of the window.
-namespace planner_app
+namespace planner_ui
 
 /// The most projects of which the lists work out how they do: each is a call.
 priv const LOOKED_AT: u64 = 40

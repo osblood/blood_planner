@@ -1,5 +1,5 @@
 /// The pages of one project.
-namespace planner_app
+namespace planner_ui
 
 pub const TABS: [Tab; 6] = [.Overview, .Board, .Plan, .Swot, .People, .Money]
 

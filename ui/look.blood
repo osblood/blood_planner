@@ -1,5 +1,5 @@
 /// The small pieces that every page is made of.
-namespace planner_app
+namespace planner_ui
 
 pub fn all(n: f32) -> ui.Insets { ui.Insets.all(n) }
 

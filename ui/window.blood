@@ -1,5 +1,5 @@
 /// The window: the bar at the left, the page, and what lies over them.
-namespace planner_app
+namespace planner_ui
 
 /// Below this the bar at the left shows only its icons.
 pub const NARROW: f32 = 900.0

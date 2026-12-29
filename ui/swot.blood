@@ -1,6 +1,6 @@
 /// Where the project stands: strengths, weaknesses, opportunities and threats. The weaknesses and the
 /// threats are its register of risks.
-namespace planner_app
+namespace planner_ui
 
 pub fn swot(s: State, o: Open, mut v: ui.View<Msg>) {
     let t = s.theme
