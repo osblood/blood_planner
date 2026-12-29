@@ -63,6 +63,7 @@ priv fn sidebar(s: State, narrow: bool, mut v: ui.View<Msg>) {
     let t = s.theme
     let look = v.style(ui.Style { bg: .Some(hero.ink(t.surface)) })
     v.col("side", ui.Box { w: .Fixed(if narrow { 64.0 } else { 224.0 }), h: .Fill, gap: 4.0, pad: sides(12.0, 18.0), style: look }) { mut v =>
+        if std.os.target() is .MacOs { v.spacer("lights", .Fill, .Fixed(24.0)) }
         v.row("logo", ui.Box { gap: 10.0, align: .Center, pad: sides(4.0, 0.0) }) { mut v =>
             badge(mut v, "mark", .Compass, .Accent, t)
             if !narrow { hero.text(mut v, "name", "Planner", t, hero.Text { size: 17.0, face: ui.FACE_BOLD, width: .Fill }) }
