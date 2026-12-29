@@ -1,0 +1,45 @@
+# The money of a project: figures, the cost over time, budgets and entries.
+import "widgets/parts"
+
+component Money(d: {}, money: {})
+    event open(kind: string, sid: string)
+    let m = money
+    let cur = m.currency
+    let over = m.overshoot > 0
+    Grid columns=4 min=215 gap=3.5
+        Figure "wallet" tone="accent" value=amount(m.budget, cur) what="Budget"
+        Figure "credit_card" tone="accent" value=amount(m.spent, cur) what="Spent"
+        Figure "trending_up" tone=(over ? "danger" : "success") value=amount(m.forecast_end, cur) what=(over ? compact(m.overshoot) + " over budget" : "Expected at the end")
+        Figure "dollar_sign" tone="success" value=amount(m.revenue_done, cur) what="Revenue so far"
+    if size(m.unconverted) > 0
+        Alert ("There is no rate for " + m.unconverted.join(", ") + ".") title="Some amounts are not counted" tone=warning
+    if size(d.months) > 1
+        Panel gap=3
+            Head "Cost over time" note=("added up, in " + cur)
+            Chart d.months title="Cost over time" kind=area x="month" height=220
+                series = [{y="planned", label="Planned", tone="mut", line=true, dashed=true}, {y="actual", label="Actual", tone="accent"}, {y="forecast", label="Expected", tone="warning", line=true}]
+    Grid columns=2 min=340 gap=3.5 align=start
+        Panel
+            Head "Budgets" add="Budget"
+                on add: emit open(kind="cost_center", sid="")
+            for c in m.centers key c.sid max 100
+                Column gap=2.25 pad=2.5 radius=12 width="fill" hover_bg="hover" label=("Open budget " + c.name)
+                    on click: emit open(kind="cost_center", sid=c.sid)
+                    Row gap=2 width="fill" align=center
+                        Text c.name weight=medium nowrap=true fill=true
+                        Text (amount(c.left, cur) + " left") size=12.5 tone=(c.over ? "solid_danger" : "mut")
+                    Progress value=c.pct tone=(c.over ? "danger" : "accent")
+            empty
+                Text "A budget is a pot of money, such as Development or Marketing." size=12.5 tone=mut
+        Panel
+            Head "Costs and revenue" note=(size(d.entries) > 40 ? "the last 40 of " + string(size(d.entries)) : "") add="Entry"
+                on add: emit open(kind="entry", sid="")
+            for e in d.entries key e.sid max 40
+                Line ("Open " + e.title)
+                    on click: emit open(kind="entry", sid=e.sid)
+                    Column gap=1.25 fill=true
+                        Text text.end(e.title, 41) weight=medium
+                        Text (nice(e.date) + " · " + e.state) size=12.5 tone=mut
+                    Text ((e.kind == "revenue" ? "+ " : "") + amount(e.amount, e.currency == "" ? cur : e.currency)) size=13.5 weight=medium tone=(e.kind == "revenue" ? "success" : "")
+            empty
+                Text "What it costs and what it brings in, as it happens." size=12.5 tone=mut

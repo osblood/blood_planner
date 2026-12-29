@@ -1,0 +1,76 @@
+# What the pages know about the rows of the planner: words, colors, dates, links. No drawing here.
+
+# ---- time and money ----
+
+fn day(t: int) -> int = t / 86400
+fn iso(t: int) -> string = string(timestamp(t)).substring(0, 10)
+fn nice(t: int) -> string = date.nice(iso(t))
+fn days_to(t: int) -> int = day(t) - day(ui.now)
+fn is_late(t: int) -> bool = t != null && days_to(t) < 0
+fn when(t: int) -> string = cel.bind(n, days_to(t), \
+    n == 0 ? "Today" : n == 1 ? "Tomorrow" : n == -1 ? "1 day late" : n < 0 && n > -60 ? string(0 - n) + " days late" : n > 0 && n < 15 ? "In " + string(n) + " days" : nice(t))
+fn amount(x: number, currency: string) -> string = compact(x) + " " + currency
+
+# ---- words and colors ----
+
+# A project in one word: late or over budget needs you, anything else to watch.
+fn health(p: {}) -> {word: string, tone: string} = cel.bind(kinds, p.over.?signals.orValue([]).map(s, s.kind), \
+    p.state != "active" ? {word=(p.state == "closed" ? "Closed" : "Paused"), tone="default"} : \
+    "late" in kinds || "over_budget" in kinds ? {word="Needs you", tone="danger"} : size(kinds) > 0 ? {word="Watch", tone="warning"} : {word="On track", tone="success"})
+
+fn signal_icon(kind: string) -> string = {late="alarm_clock", at_risk="triangle_alert", over_budget="wallet", bottleneck="users", gap="puzzle"}[?kind].orValue("bell")
+fn signal_tone(kind: string) -> string = {late="danger", over_budget="danger", gap="accent"}[?kind].orValue("warning")
+fn item_icon(kind: string) -> string = {milestone="flag", requirement="list_checks", card="square_check", swot="shield"}[?kind].orValue("package")
+fn state_tone(state: string) -> string = {late="danger", at_risk="warning", gap="warning", on_track="accent", done="success", met="success", handled="success"}[?state].orValue("default")
+fn state_word(state: string) -> string = cel.bind(s, state.replace("_", " "), s.substring(0, 1).upperAscii() + s.substring(1))
+fn heat(risk: int) -> string = risk >= 9 ? "danger" : risk >= 4 ? "warning" : "success"
+fn risk(x: {}) -> int = x.impact * x.likelihood
+fn is_risk(x: {}) -> bool = x.kind == "weakness" || x.kind == "threat"
+fn tab_of(kind: string) -> string = {card="board", milestone="plan", requirement="plan", deliverable="plan", swot="swot", member="people", entry="money", cost_center="money"}[?kind].orValue("overview")
+
+# ---- rows and their links ----
+
+fn row_of(rows: [{}], sid: string) -> {} = rows.filter(r, r.sid == sid).first().orValue({})
+fn name_of(d: {}, member: string) -> string = member == "" ? "" : row_of(d.members, member).?name.orValue("")
+fn state_of(d: {}, kind: string, sid: string) -> {} = d.states.filter(s, s.item.kind == kind && s.item.sid == sid).first().orValue({})
+fn title_of(x: {}) -> string = x.code + "  " + x.title
+fn ref(text: string) -> {kind: string, sid: string} = {kind=text.split(":").first().orValue(""), sid=text.split(":").last().orValue("")}
+fn cards_in(d: {}, board: string, column: string) -> [{}] = d.cards.filter(c, c.board_sid == board && c.column == column && !c.archived).sortBy(c, c.position)
+
+# All that can be linked, what delivers first.
+fn linkable(d: {}) -> [{}] = [{kind="deliverable", rows=d.deliverables}, {kind="requirement", rows=d.requirements}, {kind="milestone", rows=d.milestones}, {kind="swot", rows=d.swots}, {kind="card", rows=d.cards.filter(c, !c.archived)}] \
+    .map(g, g.rows.map(x, {kind=g.kind, sid=x.sid, label=title_of(x)})).flatten()
+
+# How two kinds are linked, read from the first to the second.
+fn relation(from: string, to: string) -> string = {"swot milestone": "addressed_by", "swot requirement": "addressed_by", "swot deliverable": "addressed_by", "milestone requirement": "needs", "requirement deliverable": "met_by", "deliverable milestone": "ships_in", "card deliverable": "about", "card requirement": "about", "card milestone": "about"}[?(from + " " + to)].orValue("")
+fn related(a: string, b: string) -> bool = relation(a, b) != "" || relation(b, a) != ""
+fn link_of(project: string, a: {}, b: {}) -> {} = relation(a.kind, b.kind) != "" \
+    ? {project_sid=project, "from": {kind=a.kind, sid=a.sid}, rel=relation(a.kind, b.kind), to={kind=b.kind, sid=b.sid}} \
+    : {project_sid=project, "from": {kind=b.kind, sid=b.sid}, rel=relation(b.kind, a.kind), to={kind=a.kind, sid=a.sid}}
+
+# What an item is linked with, from either end; `link` is the sid of the link.
+fn linked(d: {}, kind: string, sid: string) -> [{}] = d.links \
+    .filter(l, l.from_kind == kind && l.from_sid == sid && relation(kind, l.to_kind) == l.rel || l.to_kind == kind && l.to_sid == sid && relation(l.from_kind, kind) == l.rel) \
+    .map(l, l.from_kind == kind && l.from_sid == sid ? {link=l.sid, kind=l.to_kind, sid=l.to_sid} : {link=l.sid, kind=l.from_kind, sid=l.from_sid}) \
+    .map(x, x.merge({label=linkable(d).filter(y, y.kind == x.kind && y.sid == x.sid).first().orValue({label=x.kind}).label}))
+fn has_link(list: [{}], x: {}) -> bool = list.exists(y, y.kind == x.kind && y.sid == x.sid)
+fn in_milestone(d: {}, kind: string, sid: string, milestone: string) -> bool = linked(d, kind, sid).exists(x, x.kind == "milestone" && (milestone == "" || x.sid == milestone))
+
+# ---- the order of rows ----
+
+fn in_order(projects: [{}]) -> [{}] = projects.filter(p, !p.template).sortBy(p, p.name.lowerAscii()).sortBy(p, p.state == "active" ? 0 : 1)
+fn urgent_first(todos: [{}]) -> [{}] = todos.sortBy(t, t.title).sortBy(t, t.?due_at.orValue(99999999999)).sortBy(t, {urgent=0, normal=1}[?t.priority].orValue(2)).sortBy(t, t.done ? 1 : 0)
+fn sorted(d: {}) -> {} = d.merge({milestones=d.milestones.sortBy(m, m.title).sortBy(m, m.?target_date.orValue(99999999999)), entries=d.entries.sortBy(e, e.title).sortBy(e, 0 - e.date), \
+    boards=d.boards.sortBy(b, b.position), swots=d.swots.sortBy(x, x.code).sortBy(x, 0 - risk(x))})
+
+# ---- the palette ----
+
+fn commands(projects: [{}], d: {}) -> [{}] = [
+    {label="", items=[{id="page:today", label="Today", icon="layout_dashboard"}, {id="page:projects", label="All projects", icon="folder"}, {id="page:todos", label="To-dos", icon="list_checks"}]}, \
+    {label="", items=[{id="new:project", label="New project", icon="folder_plus"}, {id="new:todo", label="New to-do", icon="circle_plus"}] + (has(d.cards) ? [{id="new:card", label="New card", icon="square_pen"}, {id="new:milestone", label="New milestone", icon="flag"}, {id="new:swot", label="New SWOT item", icon="shield"}] : [])}, \
+    {label="", items=(has(d.cards) ? linkable(d).map(x, {id=x.kind + ":" + x.sid, label=x.label, icon=item_icon(x.kind)}) : [])}, \
+    {label="", items=projects.map(p, {id="project:" + p.sid, label=p.name, icon="arrow_right"})}, \
+    {label="", items=[{id="shade", label="Light or dark", icon="sun_moon"}]}]
+fn finds(d: {}, own: {}) -> [{}] = [
+    {label="", items=linkable(d).filter(x, related(own.kind, x.kind) && !has_link(linked(d, own.kind, own.sid), x)).map(x, {id=x.kind + ":" + x.sid, label=x.label, icon=item_icon(x.kind)})}, \
+    {label="", items=[{id="make:deliverable", label="New deliverable for this", icon="plus"}, {id="make:requirement", label="New requirement for this", icon="plus"}]}]

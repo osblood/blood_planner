@@ -1,0 +1,108 @@
+# One project: its head, its tabs, and the pages in them.
+import "widgets/parts"
+import "widgets/board"
+import "widgets/plan"
+import "widgets/money"
+
+component ProjectPage(p: {}, d: {})
+    bind tab: string = "overview"
+    bind board: string = ""
+    event open(kind: string, sid: string, at: string)
+    event changed()
+    event attach(kind: string, sid: string)
+    # What the button at the top right makes on each tab.
+    let new = {plan={kind="milestone", label="Milestone"}, swot={kind="swot", label="SWOT item"}, people={kind="member", label="Person"}, money={kind="entry", label="Entry"}}[?tab].orValue({kind="card", label="Card"})
+    Title p.name note=(p.description == "" ? "No description yet" : text.end(p.description, 120))
+        Pill health(p).word tone=health(p).tone size=md
+        Button "Edit project" icon="pencil" icon_only=true
+            on click: emit open(kind="project", sid=p.sid, at="")
+        Button new.label icon="plus" tone=primary
+            on click: emit open(kind=new.kind, sid="", at="")
+    Tabs value<=>tab gap=4.5
+        Tab "Overview" value="overview"
+            Overview p d=d
+                on open: emit open(kind=kind, sid=sid, at=at)
+        Tab "Board" value="board"
+            BoardPage d board<=>board
+                on open: emit open(kind="card", sid=sid, at=at)
+                on changed: emit changed()
+        Tab "Plan" value="plan"
+            Plan d
+                on open: emit open(kind=kind, sid=sid, at=at)
+        Tab "SWOT" value="swot"
+            Swot d
+                on open
+                    set tab = tab_of(kind)
+                    emit open(kind=kind, sid=sid, at=at)
+                on attach: emit attach(kind="swot", sid=sid)
+        Tab "People" value="people"
+            People d
+                on open: emit open(kind="member", sid=sid, at="")
+        Tab "Money" value="money"
+            Money d money=p.over.?money.orValue({})
+                on open: emit open(kind=kind, sid=sid, at="")
+
+component Overview(p: {}, d: {})
+    event open(kind: string, sid: string, at: string)
+    let cards = d.cards.filter(c, !c.archived)
+    let ends = d.boards.map(b, b.columns.filter(k, k.done).map(k, b.sid + k.name)).flatten()
+    let done = cards.filter(c, (c.board_sid + c.column) in ends).size()
+    let next = p.over.?next.orValue(null)
+    let m = p.over.?money.orValue({budget=0, spent=0, committed=0, overshoot=0, currency=""})
+    let shown = signals_of(p, "")
+    Grid columns=3 min=250 gap=3.5 align=start
+        Panel
+            Row gap=4 width="fill" align=center min_h=76
+                Ring (size(cards) == 0 ? 0 : math.round(100.0 * done / size(cards))) size=72 tone=success label="Cards done"
+                Column gap=1.5 fill=true
+                    Text (string(done) + " of " + string(size(cards)) + " cards") weight=medium
+                    Text "are done" size=12.5 tone=mut
+        Panel
+            Column gap=2 width="fill" min_h=76 justify=center
+                Text "Next milestone" size=12.5 tone=mut
+                if next == null
+                    Button "Set a milestone" icon="flag" size=sm
+                        on click: emit open(kind="milestone", sid="", at="")
+                else
+                    Text (next.code + " " + next.title) size=16 weight=medium nowrap=true
+                    Row gap=1.5
+                        if next.target != null
+                            Pill when(next.target) tone=(next.days_to_go < 0 ? "danger" : "accent")
+                        if next.req_total > 0
+                            Pill (string(next.req_met) + "/" + string(next.req_total) + " met")
+                        if next.slip_days > 0
+                            Pill ("slips " + string(next.slip_days) + " days") tone=warning
+        Panel
+            Column gap=2.25 width="fill" min_h=76 justify=center
+                Text "Spent and committed" size=12.5 tone=mut
+                Text amount(m.spent + m.committed, m.currency) size=16 weight=medium
+                if m.budget > 0
+                    Progress value=(m.spent + m.committed) max=m.budget tone=(m.overshoot > 0 ? "danger" : "accent")
+                    Text ("of " + amount(m.budget, m.currency)) size=12.5 tone=mut
+                else
+                    Text "No budget yet" size=12.5 tone=mut
+    if d.project.purpose.statement != ""
+        Panel gap=2
+            Head "Why we do this"
+            Text d.project.purpose.statement
+    Panel
+        Head "Needs attention" note=(p.over.?signal_count.orValue(0) > size(shown) ? "the first " + string(size(shown)) + " of " + string(p.over.signal_count) : "")
+        Signals shown
+            on jump: emit open(kind=kind, sid=sid, at="")
+
+component People(d: {})
+    event open(sid: string)
+    Grid columns=3 min=280 gap=3.5
+        for m in d.members.filter(m, m.state != "left" && m.state != "removed") key m.sid max 200
+            Column surface=card padding=4.5 gap=3.5 width="fill" hover_bg="hover" hover_border="accent" label=("Open " + m.name)
+                on click: emit open(sid=m.sid)
+                Row gap=3 width="fill" align=center
+                    Avatar m.name size=40
+                    Column gap=1.25 fill=true
+                        Text m.name weight=medium nowrap=true
+                        Text text.end(m.about == "" ? m.email : m.about, 35) size=12.5 tone=mut
+                    if m.role != "member"
+                        Pill state_word(m.role) tone=(m.role == "lead" ? "accent" : "default")
+                for l in d.load.filter(l, l.target == "member" && l.sid == m.sid) key l.sid max 1
+                    Progress value=l.pct tone=(l.over ? "danger" : "success")
+                    Text (string(l.pct) + "% booked for 30 days · " + string(l.open_items) + " open") size=12.5 tone=mut

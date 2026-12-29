@@ -1,0 +1,85 @@
+# The small pieces that every page is made of.
+import "widgets/data"
+
+component Panel(pad: number = 4.5, gap: number = 1.5)
+    Column surface=card padding=pad gap=gap width="fill"
+        slot
+
+# An icon on a soft square of its color.
+component Badge(icon: string, tone: string = "accent")
+    Row width=36 height=36 radius=10 bg=tone align=center justify=center
+        Icon icon size=18 tone=tone
+
+# A line that can be pressed as a whole.
+component Line(label: string)
+    event click()
+    Row gap=3 pad_x=2.5 pad_y=2.25 radius=12 width="fill" align=center hover_bg="hover" label=label
+        on click: emit click()
+        slot
+
+component Dot(tone: string)
+    Box width=8 height=8 radius=4 bg=("solid_" + tone)
+
+component Due(t: int)
+    if t != null
+        Pill when(t) tone=(is_late(t) ? "danger" : "default")
+
+# The head of a page: its name, what is to say about it, and what can be done.
+component Title(name: string, note: string)
+    Row gap=2.5 width="fill" align=center
+        Column gap=1.75 fill=true
+            Text name size=26 weight=bold
+            Text note size=13.5 tone=mut
+        slot
+
+# The head of a card; `add` names what can be added to it.
+component Head(title: string, note: string = "", add: string = "")
+    event add()
+    Row gap=2.5 width="fill" align=center
+        Text title size=16 weight=medium
+        Text note size=12.5 tone=mut fill=true
+        if add != ""
+            Button add icon="plus" size=sm
+                on click: emit add()
+
+component Figure(icon: string, tone: string, value: string, what: string)
+    Panel pad=4
+        Row gap=3 align=center width="fill"
+            Badge icon tone=tone
+            Column gap=1 fill=true
+                Text value size=18 weight=bold
+                Text what size=12.5 tone=mut
+
+# Nothing to show, and what to do about it.
+component Nothing(icon: string, title: string, text: string = "")
+    Column gap=2 pad=2 width="fill" align=center
+        Row width=40 height=40 radius=12 bg="default" align=center justify=center
+            Icon icon size=20 tone=mut
+        Text title weight=medium
+        if text != ""
+            Text text tone=mut center=true
+        Row gap=2
+            slot
+
+# What needs attention; `name` is that of the project where there is more than one.
+component Signals(list: [{}])
+    event jump(project: string, kind: string, sid: string)
+    for s in list key s.project + s.item.kind + s.item.sid + s.kind max 20
+        Line ("Open " + s.title)
+            on click: emit jump(project=s.project, kind=s.item.kind, sid=s.item.sid)
+            Badge signal_icon(s.kind) tone=signal_tone(s.kind)
+            Column gap=1.25 fill=true
+                Text (s.code == "" ? s.title : s.code + "  " + s.title) weight=medium
+                Text (s.name == "" ? s.reason : s.name + " · " + s.reason) size=12.5 tone=mut
+            Icon "chevron_right" size=16 tone=mut
+    empty
+        Nothing "circle_check" title="All clear" text="Nothing is late, at risk or over budget."
+fn signals_of(p: {}, name: string) -> [{}] = p.over.?signals.orValue([]).map(s, s.merge({project=p.sid, name=name}))
+
+component Offline(why: string)
+    event again()
+    Column width="fill" height="fill" align=center justify=center
+        Column surface=card padding=8 width=460
+            Nothing "wifi_off" title="The planner does not answer" text=why
+                Button "Try again" icon="refresh_cw" tone=primary
+                    on click: emit again()

@@ -1,0 +1,133 @@
+# The plan: milestones with what they need and what ships in them; and where the project stands.
+import "widgets/parts"
+
+component Plan(d: {})
+    event open(kind: string, sid: string, at: string)
+    # Requirements and deliverables in one list, as they stand under a milestone.
+    let steps = d.requirements.map(x, x.merge({of="requirement"})) + d.deliverables.map(x, x.merge({of="deliverable"}))
+    let loose = steps.filter(x, !in_milestone(d, x.of, x.sid, ""))
+    if size(d.milestones) == 0
+        Panel pad=10
+            Nothing "flag" title="Where do you want to be, and when?" text="A milestone is a day on which something must be true. Under it comes what it needs, and what ships in it."
+                Button "First milestone" icon="plus" tone=primary
+                    on click: emit open(kind="milestone", sid="", at="")
+    for m in d.milestones key m.sid max 100
+        Panel pad=3.5 gap=1
+            Line ("Open milestone " + m.title)
+                on click: emit open(kind="milestone", sid=m.sid, at="")
+                Badge "flag"
+                Column gap=1.25 fill=true
+                    Text title_of(m) size=15.5 weight=medium nowrap=true
+                    Text (m.target_date == null ? "No date yet" : when(m.target_date) == nice(m.target_date) ? nice(m.target_date) : nice(m.target_date) + " · " + when(m.target_date)) size=12.5 tone=mut
+                Status state_of(d, "milestone", m.sid)
+            Steps steps.filter(x, in_milestone(d, x.of, x.sid, m.sid)) d=d
+                on open: emit open(kind=kind, sid=sid, at="")
+            Row gap=1.5 pad_x=11.5 pad_y=1
+                Button "Requirement" icon="plus" size=sm tone=ghost
+                    on click: emit open(kind="requirement", sid="", at="milestone:" + m.sid)
+                Button "Deliverable" icon="plus" size=sm tone=ghost
+                    on click: emit open(kind="deliverable", sid="", at="milestone:" + m.sid)
+    if size(loose) > 0
+        Panel pad=3.5 gap=1
+            Row pad=2.5
+                Text "Not in a milestone" weight=medium
+            Steps loose d=d
+                on open: emit open(kind=kind, sid=sid, at="")
+
+component Steps(list: [{}], d: {})
+    event open(kind: string, sid: string)
+    for x in list key x.of + x.sid max 300
+        Row width="fill"
+            Spacer width=36
+            Line ("Open " + x.of + " " + x.title)
+                on click: emit open(kind=x.of, sid=x.sid)
+                Icon item_icon(x.of) size=16 tone=mut
+                Text title_of(x) nowrap=true fill=true
+                Status state_of(d, x.of, x.sid)
+
+component Status(s: {})
+    if has(s.label)
+        if s.progress_of != ""
+            Text s.progress_of size=12.5 tone=mut
+        Pill state_word(s.label) tone=state_tone(s.label)
+
+# ---- strengths, weaknesses, opportunities, threats ----
+
+component Swot(d: {})
+    event open(kind: string, sid: string, at: string)
+    event attach(sid: string)
+    let sides = [
+        {kind="strength", name="Strengths", note="inside, helps", icon="thumbs_up", tone="success", ask="What does the team do well?"}, \
+        {kind="weakness", name="Weaknesses", note="inside, hurts", icon="thumbs_down", tone="warning", ask="What holds the project back?"}, \
+        {kind="opportunity", name="Opportunities", note="outside, helps", icon="lightbulb", tone="accent", ask="What could the project gain from?"}, \
+        {kind="threat", name="Threats", note="outside, hurts", icon="shield", tone="danger", ask="What could go wrong around it?"}]
+    let risks = d.swots.filter(x, is_risk(x) && x.state != "closed")
+    let bare = risks.filter(x, state_of(d, "swot", x.sid).?label == "gap").size()
+    if bare > 0
+        Alert "Attach what answers it, or open it and accept it." title=(bare == 1 ? "1 risk has no answer yet" : string(bare) + " risks have no answer yet") tone=warning
+    Grid columns=2 min=330 gap=3.5 align=start
+        for s in sides key s.kind max 4
+            Panel pad=4 gap=1
+                Row gap=3 pad_x=1.5 pad_y=1 width="fill" align=center
+                    Badge s.icon tone=s.tone
+                    Column gap=1 fill=true
+                        Text s.name size=16 weight=medium
+                        Text s.note size=12.5 tone=mut
+                    Button ("Add to " + s.name.lowerAscii()) icon="plus" icon_only=true size=sm
+                        on click: emit open(kind="swot", sid="", at=s.kind)
+                for x in d.swots.filter(x, x.kind == s.kind) key x.sid max 100
+                    SwotLine x by=linked(d, "swot", x.sid) bare=(state_of(d, "swot", x.sid).?label == "gap")
+                        on open: emit open(kind=kind, sid=sid, at="")
+                        on attach: emit attach(sid=x.sid)
+                empty
+                    Row pad_x=2.5 pad_y=3
+                        Text s.ask size=12.5 tone=mut
+    if risks.exists(x, risk(x) > 0)
+        RiskMap risks
+            on open: emit open(kind="swot", sid=sid, at="")
+
+# One item, and under it what answers it.
+component SwotLine(x: {}, by: [{}], bare: bool)
+    event open(kind: string, sid: string)
+    event attach()
+    Row gap=0.5 width="fill" align=center
+        Line ("Open " + x.title)
+            on click: emit open(kind="swot", sid=x.sid)
+            Column gap=1.25 fill=true
+                Text title_of(x) weight=medium tone=(x.state == "closed" ? "mut" : "")
+                if bare
+                    Text "Nothing answers it yet" size=12.5 tone=danger
+                elif x.response_note != ""
+                    Text text.end(x.response_note, 71) size=12.5 tone=mut
+            if x.state != "open"
+                Pill state_word(x.state) tone=success
+            if is_risk(x) && risk(x) > 0
+                Pill ("Risk " + string(risk(x))) tone=heat(risk(x))
+        Button (bare ? "Attach" : "Attach to " + x.title) icon="link_2" icon_only=(!bare) size=sm tone=(bare ? "soft" : "ghost")
+            on click: emit attach()
+    if size(by) > 0
+        Row gap=1.5 pad_x=2.5 pad_bottom=2 width="fill" align=center
+            for y in by key y.kind + y.sid max 2
+                Button text.end(y.label, 25) icon=item_icon(y.kind) size=sm
+                    on click: emit open(kind=y.kind, sid=y.sid)
+            if size(by) > 2
+                Text ("+" + string(size(by) - 2)) size=12.5 tone=mut
+
+# How likely against how bad: what is at the top right comes first.
+component RiskMap(risks: [{}])
+    event open(sid: string)
+    Panel gap=2
+        Head "Risk map" note="up: how likely · right: how much it matters"
+        for likely in [4, 3, 2, 1] key likely max 4
+            Row gap=2 width="fill" align=center
+                Text string(likely) size=12.5 tone=mut width=12
+                for bad in [1, 2, 3, 4] key bad max 4
+                    Row gap=1.5 height=50 radius=10 fill=true align=center justify=center bg=heat(likely * bad)
+                        for x in risks.filter(x, x.likelihood == likely && x.impact == bad) key x.sid max 6
+                            Button (x.code == "" ? text.end(x.title, 6) : x.code) size=sm
+                                on click: emit open(sid=x.sid)
+        Row gap=2 width="fill"
+            Text " " size=12.5 width=12
+            for bad in [1, 2, 3, 4] key bad max 4
+                Row fill=true justify=center
+                    Text string(bad) size=12.5 tone=mut

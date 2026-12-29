@@ -1,0 +1,19 @@
+O:
+format = "hero.happ/1"
+name   = "planner"
+id     = "hero.planner"
+title  = "Planner"
+line   = "Projects, boards, plans, money and to-dos."
+stage  = "test"
+entry  = "views/main.hview"
+icon   = "compass"
+group  = "My apps"
+core   = false
+
+[needs]
+services   = ["blood_planner"]
+rpc        = ["blood_planner.*"]
+streams    = []
+flows      = []
+store_mb   = 1
+mutating   = true

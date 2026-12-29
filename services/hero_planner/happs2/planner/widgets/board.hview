@@ -1,0 +1,77 @@
+# The board: cards in columns, moved with the mouse, or with Option and the arrows.
+import "widgets/parts"
+
+component BoardPage(d: {})
+    bind board: string = ""
+    event open(sid: string, at: string)
+    event changed()
+    let b = d.boards.filter(b, board == "" || b.sid == board).first().orValue({})
+    let ends = b.?columns.orValue([]).filter(k, k.done).map(k, k.name)
+
+    # A card keeps its place by its number, so all that come after it are counted anew.
+    action move(card: string, column: string, place: int) = local
+        do: arrange(todo=moves(cards_in(d, b.sid, column), row_of(d.cards, card), column, place))
+    action arrange(todo: [{}]) = call blood_planner.board.card_move(req=todo[0])
+        on ok
+            if size(todo) > 1
+                arrange(todo=todo.slice(1))
+            else
+                emit changed()
+        on err
+            toast danger err.message
+            emit changed()
+
+    if !has(b.sid)
+        Nothing "columns_2" title="This project has no board"
+    else
+        if size(d.boards) > 1
+            Segmented d.boards.map(x, x.sid) labels=d.boards.map(x, x.name) value=b.sid look="line"
+                on change: set board = value
+        Board d.cards.filter(c, c.board_sid == b.sid && !c.archived).sortBy(c, c.position) as c key="sid" columns=b.columns.map(k, k.name) group="column" card_h=104 min_h=380
+            on move
+                if key != "": move(card=key, column=column, place=position)
+            head name
+                Lane b.columns.filter(k, k.name == name)[0] count=size(cards_in(d, b.sid, name))
+                    on add: emit open(sid="", at=b.sid + "|" + name)
+            item c
+                Card c ends=ends who=name_of(d, c.owner_sid)
+                    on open: emit open(sid=c.sid, at="")
+
+# What is to be sent so that `card` stands before the one that is at `place` now.
+fn moves(list: [{}], card: {}, column: string, place: int) -> [{}] = cel.bind(was, list.map(c, c.sid).indexOf(card.sid), \
+    cel.bind(rest, list.filter(c, c.sid != card.sid), cel.bind(to, was >= 0 && place > was ? place - 1 : place, \
+    (rest.slice(0, to) + [card] + rest.slice(to)).transformList(i, c, {card_sid=c.sid, column=column, position=i + 1, same=(c.column == column && c.position == i + 1)}) \
+    .filter(m, !m.same).map(m, {card_sid=m.card_sid, column=m.column, position=m.position}))))
+
+component Lane(column: {}, count: int)
+    event add()
+    let full = column.wip_limit > 0 && count > column.wip_limit
+    Row gap=2 pad_x=1.5 height=30 width="fill" align=center
+        Dot (column.done ? "success" : full ? "danger" : "accent")
+        Text column.name size=13.5 weight=medium
+        Text (string(count) + (column.wip_limit > 0 ? " / " + string(column.wip_limit) : "")) size=12.5 tone=(full ? "solid_danger" : "mut") fill=true
+        Button ("Add a card to " + column.name) icon="plus" icon_only=true size=sm tone=ghost
+            on click: emit add()
+    if count == 0
+        Row height=64 width="fill" align=center justify=center
+            Text "No cards" size=12.5 tone=mut
+
+component Card(c: {}, ends: [string], who: string)
+    event open()
+    let done = c.column in ends
+    let late = is_late(c.?due.orValue(null)) && !done
+    let ticked = c.checklist.filter(x, x.done).size()
+    Column gap=1.5 padding=3 border=(late ? "danger" : "")
+        on click: emit open()
+        Text text.end(c.title, 48) size=13.5 line=18 weight=medium tone=(done ? "mut" : "")
+        Spacer grow=true
+        Row gap=1.5 height=24 width="fill" align=center
+            if c.?due.orValue(null) != null && !done
+                Due c.due
+            else
+                Text c.code size=12 tone=mut
+            if size(c.checklist) > 0
+                Text ("✓ " + string(ticked) + "/" + string(size(c.checklist))) size=12 tone=mut
+            Spacer
+            if who != ""
+                Avatar who size=24

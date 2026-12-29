@@ -1,0 +1,146 @@
+# The pages about everything: today, the projects and the to-dos.
+import "widgets/parts"
+
+component Today(projects: [{}], mine: [{}], todos: [{}], loading: bool = false)
+    event open(kind: string, sid: string)
+    event visit(to: string)
+    event jump(project: string, kind: string, sid: string)
+    event example()
+    let active = projects.filter(p, p.state == "active")
+    let late = active.map(p, p.over.?signal_count.orValue(0)).sum()
+    let due = todos.filter(t, !t.done && t.?due_at.hasValue() && days_to(t.due_at) <= 0).size()
+    Title "Today" note=(nice(ui.now) + " · " + (late == 0 ? "nothing needs your attention" : string(late) + (late == 1 ? " thing needs" : " things need") + " your attention"))
+        Button "New project" icon="plus" tone=primary
+            on click: emit open(kind="project", sid="")
+    if loading
+        Skeleton rows=6
+    elif size(projects) == 0
+        Welcome
+            on open: emit open(kind="project", sid="")
+            on example: emit example()
+    else
+        Grid columns=4 min=190 gap=3.5
+            Figure "folder" tone="accent" value=string(size(active)) what="Active projects"
+            Figure "bell" tone=(late > 0 ? "warning" : "success") value=string(late) what="Need attention"
+            Figure "circle_user" tone="accent" value=string(size(mine)) what="Yours to do"
+            Figure "calendar_days" tone=(due > 0 ? "danger" : "success") value=string(due) what="To-dos due"
+        Grid columns=2 min=340 gap=3.5 align=start
+            Panel
+                Head "Needs attention"
+                Signals projects.map(p, signals_of(p, p.name)).flatten().slice(0, 8)
+                    on jump: emit jump(project=project, kind=kind, sid=sid)
+            Panel
+                Head "Yours to do" note="across all projects"
+                for x in mine key x.project_sid + x.item.kind + x.item.sid max 8
+                    Line ("Open " + x.title)
+                        on click: emit jump(project=x.project_sid, kind=x.item.kind, sid=x.item.sid)
+                        Column gap=1.25 fill=true
+                            Text x.title weight=medium nowrap=true
+                            Text (x.project_name + " · " + x.code) size=12.5 tone=mut
+                        Due x.?due.orValue(null)
+                empty
+                    Nothing "smile" title="Nothing is yours" text="Cards and deliverables you own show up here."
+        Row pad_top=2
+            Text "Projects" size=16 weight=medium
+        Tiles projects.filter(p, p.state != "closed")
+            on visit: emit visit(to=to)
+
+component Welcome
+    event open()
+    event example()
+    Panel pad=12
+        Nothing "rocket" title="Plan your first project" text="A name is enough: you get a board right away. Or look around in an example that has everything in it."
+            Button "New project" icon="plus" tone=primary
+                on click: emit open()
+            Button "Show me an example" icon="sparkles"
+                on click: emit example()
+
+component Tiles(projects: [{}])
+    event visit(to: string)
+    Grid columns=3 min=270 gap=3.5
+        for p in projects key p.sid max 200
+            Column surface=card padding=4.5 gap=3 width="fill" min_h=168 hover_bg="hover" hover_border="accent" label=("Open project " + p.name)
+                on click: emit visit(to=p.sid)
+                Row gap=2.5 width="fill" align=center
+                    Avatar p.name size=36
+                    Spacer
+                    Pill health(p).word tone=health(p).tone
+                Text p.name size=16 weight=medium nowrap=true
+                Text text.end(p.description == "" ? p.purpose.statement : p.description, 90) size=12.5 tone=mut
+                Spacer grow=true
+                if p.over.?next.orValue(null) != null
+                    Row gap=1.5 width="fill" align=center
+                        Icon "flag" size=13 tone=mut
+                        Text (p.over.next.title + " · " + (p.over.next.target == null ? "no date" : when(p.over.next.target))) size=12.5 tone=mut nowrap=true fill=true
+
+component Projects(projects: [{}])
+    event open(kind: string, sid: string)
+    event visit(to: string)
+    event example()
+    state find: string = ""
+    let word = find.trim().lowerAscii()
+    Title "Projects" note=(string(size(projects)) + " in all")
+        Button "Example" icon="sparkles" tone=ghost
+            on click: emit example()
+        Button "New project" icon="plus" tone=primary
+            on click: emit open(kind="project", sid="")
+    if size(projects) == 0
+        Welcome
+            on open: emit open(kind="project", sid="")
+            on example: emit example()
+    else
+        TextInput value<=>find placeholder="Search projects" search=true width=320
+        Tiles projects.filter(p, (p.name + " " + p.description).lowerAscii().contains(word))
+            on visit: emit visit(to=to)
+
+component Todos(todos: [{}], gone: string)
+    event open(sid: string)
+    event changed()
+    event undo()
+    state quick: string = ""
+    state all: bool = false
+    let open = todos.filter(t, !t.done)
+    let done = size(todos) - size(open)
+    action add = call blood_planner.todo.todo_set(data={title=quick.trim()})
+        on ok
+            set quick = ""
+            emit changed()
+    action complete(of: string) = call blood_planner.todo.todo_complete(sid=of)
+        on ok: emit changed()
+    action reopen(of: string) = call blood_planner.todo.todo_reopen(sid=of)
+        on ok: emit changed()
+    Title "To-dos" note=(size(open) == 0 ? "All done" : string(size(open)) + " open")
+        if done > 0
+            Button (all ? "Hide done" : "Show " + string(done) + " done") tone=ghost size=sm
+                on click: set all = !all
+    Row gap=2.5 width="fill" align=center
+        TextInput value<=>quick placeholder="What has to be done? Press Enter to add it" icon="plus" size=lg fill=true
+            on enter: add()
+        Button "Add" tone=primary size=lg disabled=(quick.trim() == "")
+            on click: add()
+    if gone != ""
+        Row surface=card gap=3 padding=3 width="fill" align=center
+            Icon "trash_2" size=17 tone=mut
+            Text ("“" + text.end(gone, 50) + "” is deleted") weight=medium fill=true
+            Button "Undo" icon="undo_2" size=sm
+                on click: emit undo()
+    if size(open) == 0 && (done == 0 || !all)
+        Panel pad=10
+            Nothing "check_check" title="Nothing to do" text="Type above what you do not want to forget."
+    else
+        Panel pad=2.5 gap=0.5
+            for t in (all ? todos : open) key t.sid max 500
+                Row gap=1 width="fill" align=center pad_x=2.5
+                    Checkbox "" value=t.done tone=success label=("Done: " + t.title)
+                        on change
+                            if t.done
+                                reopen(of=t.sid)
+                            else
+                                complete(of=t.sid)
+                    Line ("Edit " + t.title)
+                        on click: emit open(sid=t.sid)
+                        Text t.title size=14.5 tone=(t.done ? "mut" : "") nowrap=true fill=true
+                        if !t.done
+                            if t.priority == "urgent"
+                                Pill "Urgent" tone=danger
+                            Due t.?due_at.orValue(null)

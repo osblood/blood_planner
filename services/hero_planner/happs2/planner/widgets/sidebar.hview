@@ -1,0 +1,44 @@
+# The bar at the left: below 900 points it shows only its icons.
+import "widgets/parts"
+
+component Place(icon: string, label: string, hint: string = "", here: bool = false)
+    event click()
+    let narrow = ui.width < 900
+    Row gap=3 height=38 radius=10 width="fill" align=center pad_x=(narrow ? 0 : 2.75) justify=(narrow ? "center" : "start") bg=(here ? "accent" : "clear") hover_bg=(here ? "soft" : "hover") label=label
+        on click: emit click()
+        Icon icon size=17 tone=(here ? "accent" : "mut")
+        if !narrow
+            Text label weight=medium fill=true tone=(here ? "accent" : "")
+            Text hint size=12.5 tone=mut
+
+component Sidebar(projects: [{}], page: string, sid: string, open: int)
+    event find()
+    event page(to: string)
+    event project(to: string)
+    let narrow = ui.width < 900
+    Column width=(narrow ? 64 : 224) height="fill" gap=1 pad_x=3 pad_y=4.5 bg="surface"
+        Row gap=2.5 pad_x=1 width="fill" align=center
+            Badge "compass"
+            if !narrow
+                Text "Planner" size=17 weight=bold
+        Spacer height=12
+        Place "search" label="Search" hint="⌘K"
+            on click: emit find()
+        Spacer height=6
+        Place "layout_dashboard" label="Today" here=(page == "today")
+            on click: emit page(to="today")
+        Place "folder" label="Projects" here=(page == "projects")
+            on click: emit page(to="projects")
+        Place "list_checks" label="To-dos" hint=(open > 0 ? string(open) : "") here=(page == "todos")
+            on click: emit page(to="todos")
+        if !narrow
+            Row pad_x=2.5 pad_top=4.5 pad_bottom=1.5
+                Text "Active projects" size=12.5 tone=mut
+            for p in projects.filter(p, p.state == "active") key p.sid max 9
+                Row gap=2.5 pad_x=2.5 pad_y=2 radius=10 width="fill" align=center hover_bg="hover" bg=(p.sid == sid ? "accent" : "clear") label=p.name
+                    on click: emit project(to=p.sid)
+                    Dot health(p).tone
+                    Text p.name size=13.5 nowrap=true fill=true
+        Spacer grow=true
+        Place (ui.dark ? "sun" : "moon") label=(ui.dark ? "Light" : "Dark")
+            on click: shade()

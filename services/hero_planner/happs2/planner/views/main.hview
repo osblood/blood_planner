@@ -1,0 +1,162 @@
+# The planner: projects, boards, plans, money and to-dos.
+# Here is what is read, where you are, and what lies over the page. Each page is a component in widgets/.
+view main "Planner"
+
+import "widgets/data"
+import "widgets/sidebar"
+import "widgets/pages"
+import "widgets/project"
+import "widgets/editor"
+
+# Where you are. `edit` is what the panel at the right is open for: at = what a new item is made for.
+state page: string = "today" route
+state sid: string = "" route
+state tab: string = "overview" route
+state board: string = "" route
+state edit: {kind: string, sid: string, at: string} = {kind="", sid="", at=""}
+
+# The palette, and the item it finds something for; without one it finds everything.
+state finding: bool = false
+state found_for: {kind: string, sid: string} = {kind="", sid=""}
+
+# A to-do that was just deleted can come back for eight seconds.
+state gone: {} = {}
+state gone_at: int = 0
+
+query list = blood_planner.project.project_list_full()
+query overs = each list.?value.orValue([]) -> blood_planner.track.track_overview(project_sid=item.sid)
+query todos = blood_planner.todo.todo_list_full()
+query mine = blood_planner.work.work_mine()
+query whole = blood_planner.project.project_export(project_sid=sid)
+    when sid != ""
+query states = blood_planner.track.track_items(project_sid=sid)
+    when sid != ""
+query load = blood_planner.track.track_load(req={project_sid=sid})
+    when sid != ""
+query months = blood_planner.track.money_over_time(project_sid=sid)
+    when sid != ""
+
+# Each project with its overview, and the open one with all its rows.
+let projects = in_order(list.?value.orValue([]).transformList(i, p, p.merge({over=overs.?value.orValue([])[?i].orValue({})})))
+let tasks = urgent_first(todos.?value.orValue([]))
+let p = projects.filter(p, p.sid == sid).first().orValue({})
+let read = json.decode(whole.?value.orValue("{}"), Data).orValue({})
+let ready = read.?project.?sid.orValue("") == sid && sid != ""
+let d = ready ? sorted(read).merge({states=states.?value.orValue([]), load=load.?value.orValue([]), months=months.?value.orValue([])}) : {}
+let at_project = page == "project"
+
+action open(kind: string, of: string, at: string) = local
+    do: set edit = {kind=kind, sid=of, at=at}
+action visit(to: string, on: string) = local
+    do
+        set page = "project"
+        set tab = on
+        set board = ""
+        if sid != to: set sid = to
+action refresh = local
+    do
+        reload list
+        reload overs
+        reload todos
+        reload mine
+        reload whole
+        reload states
+        reload load
+        reload months
+action example = call blood_planner.system.system_demo_project()
+    on ok
+        refresh()
+        visit(to=result, on="overview")
+        toast success "The example is ready\nLook around, and delete it when you are done."
+action restore = call blood_planner.todo.todo_set(data=gone.merge({sid=null}))
+    on ok
+        set gone = {}
+        reload todos
+action attach(link: {}) = call blood_planner.plan.link_add(req=link)
+    on ok
+        refresh()
+        toast success "Attached"
+
+every 1s
+    if gone_at > 0 && ui.now > gone_at + 8
+        set gone = {}
+        set gone_at = 0
+
+command find "Search" keys="mod+k": set found_for = {kind="", sid=""}; set finding = true
+command new "New" keys="mod+n": open(kind=(at_project ? "card" : page == "todos" ? "todo" : "project"), of="", at="")
+command again "Read again" keys="mod+r": refresh()
+
+if has(list.error) && size(projects) == 0
+    Offline list.error.message
+        on again: refresh()
+else
+    Row width="fill" height="fill" align=start lines="open"
+        Sidebar projects page=page sid=(at_project ? sid : "") open=tasks.filter(t, !t.done).size()
+            on find: set found_for = {kind="", sid=""}; set finding = true
+            on page: set page = to
+            on project: visit(to=to, on="overview")
+        Scroll width="fill" height="fill" gap=4.5 pad=(ui.width < 900 ? 4 : 7)
+            if page == "today"
+                Today projects mine=mine.?value.orValue([]) todos=tasks loading=(list.loading && size(projects) == 0)
+                    on open: open(kind=kind, of=sid, at="")
+                    on visit: visit(to=to, on="overview")
+                    on example: example()
+                    on jump
+                        visit(to=project, on=tab_of(kind))
+                        open(kind=kind, of=sid, at="")
+            elif page == "projects"
+                Projects projects
+                    on open: open(kind=kind, of=sid, at="")
+                    on visit: visit(to=to, on="overview")
+                    on example: example()
+            elif page == "todos"
+                Todos tasks gone=gone.?title.orValue("")
+                    on open: open(kind="todo", of=sid, at="")
+                    on changed: reload todos
+                    on undo: restore()
+            elif ready
+                ProjectPage p d=d tab<=>tab board<=>board
+                    on open: open(kind=kind, of=sid, at=at)
+                    on changed: refresh()
+                    on attach
+                        set found_for = {kind=kind, sid=sid}
+                        set finding = true
+            else
+                Skeleton rows=6
+
+if edit.kind != "" && (ready || edit.kind == "todo" || edit.sid == "" || !at_project)
+    Editor edit.kind sid=edit.sid at=edit.at project=p d=(at_project ? d : {}) todos=tasks board=board
+        on close: open(kind="", of="", at="")
+        on saved
+            open(kind="", of="", at="")
+            refresh()
+            if kind == "project" && fresh: visit(to=sid, on="board")
+            toast success (!fresh ? "Saved" : kind == "project" ? "Created\nYour board is ready: add the first card." : "Created")
+        on removed
+            open(kind="", of="", at="")
+            if kind == "todo": set gone = row; set gone_at = ui.now
+            if kind != "todo": toast "Deleted"
+            if kind == "project"
+                set page = "projects"
+                set sid = ""
+            refresh()
+
+CommandPalette open<=>finding
+    groups = found_for.kind != "" ? finds(d, found_for) : commands(projects, at_project ? d : {})
+    on run
+        set finding = false
+        if found_for.kind != "" && id.startsWith("make:")
+            open(kind=id.substring(5), of="", at=found_for.kind + ":" + found_for.sid)
+        elif found_for.kind != ""
+            attach(link=link_of(sid, found_for, ref(id)))
+        elif id.startsWith("page:")
+            set page = id.substring(5)
+        elif id.startsWith("new:")
+            open(kind=id.substring(4), of="", at="")
+        elif id.startsWith("project:")
+            visit(to=id.substring(8), on="overview")
+        elif id == "shade"
+            shade()
+        else
+            visit(to=sid, on=tab_of(ref(id).kind))
+            open(kind=ref(id).kind, of=ref(id).sid, at="")
