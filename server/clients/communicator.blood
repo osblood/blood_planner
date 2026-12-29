@@ -1,0 +1,49 @@
+/// blood_communicator: only what the planner calls. Taken from what `oschema` makes of its schemas; the id of a method has
+/// the whole shape of its params and its result in it, so take a changed one over whole.
+namespace planner.communicator
+
+@derive(rpcbin.Wire, std.Copy, std.Eq, std.Show)
+pub enum ContactTrust { Unknown, Allowed, Blocked }
+
+@derive(rpcbin.Wire)
+pub struct EmailAddress { pub label: str = "", pub value: str = "" }
+
+@derive(rpcbin.Wire)
+pub struct PhoneNumber { pub label: str = "", pub value: str = "" }
+
+@derive(rpcbin.Wire)
+pub struct Contact {
+    pub display_name: str = "",
+    pub first_name: str = "",
+    pub last_name: str = "",
+    /// their Hero, 64 hex; ""=not on a Hero
+    pub router_key: str = "",
+    /// the person, 40 hex; ""=not known
+    pub user_key: str = "",
+    pub ledger_name: str = "",
+    pub trust: ContactTrust,
+    pub org: str = "",
+    pub title: str = "",
+    pub emails: std.Vec<EmailAddress> = [],
+    pub phones: std.Vec<PhoneNumber> = [],
+    pub city: str = "",
+    pub country: str = "",
+    pub birthday: str = "",
+    pub tags: std.Vec<str> = [],
+    pub notes: str = "",
+    pub is_favorite: bool = false,
+    pub trashed: bool = false,
+    pub sid: std.Option<str> = .None,
+    pub created_at: std.Option<str> = .None,
+    pub updated_at: std.Option<str> = .None,
+}
+
+@derive(rpcbin.Wire)
+pub struct ContactSearchReq { pub query: str = "", pub favorites_only: bool = false, pub group_sid: std.Option<str> = .None, pub tag: std.Option<str> = .None }
+
+@derive(rpcbin.Api)
+@rpcbin.Api(domain: "contacts")
+pub shareable service Contacts {
+    @rpcbin.Op(reads: true)
+    fn contact_search(req: ContactSearchReq) -> std.Vec<Contact> fails { rpcbin.Fault }
+}

@@ -1,8 +1,110 @@
 /// What the domain `report` does. This file is yours: `oschema` made it once, and never writes it again.
+///
+/// A report is a folder of its own under the data of this service: the Markdown, and beside it what
+/// hero_doc_generator makes of it. No transaction is open meanwhile: see `App` in main.blood.
 namespace planner.report
 
-pub layer ReportApi.Live: ReportApi needs { sql.Db, store.Place, std.sys.Clock } {
+priv const GENERATOR: str = "hero_doc_generator"
+/// One format may take this long.
+priv const MILLIS: i64 = 120000
+
+pub layer ReportApi.Live: ReportApi needs { sql.Db, store.Place, std.sys.Clock, std.sys.Fs, std.sys.Net, std.tasks.Tasks, planner.Router, planner.Home } {
     fn report_markdown(req: ReportBuildReq) -> str fails { rpcbin.Fault } { planner.markdown(planner.calc(planner.load(req.project_sid)?, planner.now()), req.kind) }
-    fn report_build(req: ReportBuildReq) -> ReportOutput fails { rpcbin.Fault } { rpcbin.not_made("report_build")? }
-    fn report_download(path: str) -> ArtifactDownload fails { rpcbin.Fault } { rpcbin.not_made("report_download")? }
+    fn report_build(req: ReportBuildReq) -> ReportOutput fails { rpcbin.Fault } {
+        let d = planner.load(req.project_sid)?
+        let kind = store.word(req.kind)
+        let title = "${d.project.name.replace("\"", "'")} — $kind report"
+        let parent = "${reports()}/${folder_of(d.project.name, req.project_sid)}"
+        let dir = "$parent/$kind"
+        let (source, out) = ("$dir/md", "$dir/out")
+        let text = planner.markdown(planner.calc(d, planner.now()), req.kind)
+        try {
+            if std.sys.Fs.exists(dir)? { std.sys.Fs.remove_tree(dir)? }
+            std.sys.Fs.make_dir_all(source)?
+            std.sys.Fs.make_dir_all(out)?
+            // With this file the folder is a collection of documents, of which `md` is one.
+            std.sys.Fs.write("$dir/.collection_docs", [])?
+            std.sys.Fs.write("$source/01_report.md", std.bytes.of_str(text))?
+            std.sys.Fs.write("$source/booklet.toml", std.bytes.of_str(booklet(title, planner.nice_date(planner.now()))))?
+        } catch { std.sys.IoError { kind, .. } => fail broken("$dir: $kind") }
+        // All in one call: the generator takes away what an earlier call left in the folder. When that fails, a report
+        // with only the ebook is still a report; the other paths are empty.
+        generate(parent, kind, out, [.Ebook, .Pdf, .Docx]) catch { rpcbin.Fault { .. } => generate(parent, kind, out, [.Ebook])? }
+        ReportOutput {
+            project_sid: req.project_sid.clone(), kind: req.kind, md_path: source, out_path: out.clone(),
+            pdf_path: find_in(out, ".pdf", false), docx_path: find_in(out, ".docx", false), ebook_path: find_in(out, ".html", true),
+        }
+    }
+    fn report_download(path: str) -> ArtifactDownload fails { rpcbin.Fault } {
+        if !(std.sys.Fs.exists(path) ?? false) { fail planner.missing("`$path`") }
+        // Links are followed first, so none leads out of the folder.
+        let file: str = std.sys.Fs.resolve(path) catch { std.sys.IoError { .. } => fail planner.missing("`$path`") }
+        let root = std.sys.Fs.resolve(reports()) ?? reports()
+        if !file.starts_with("$root/") { fail store.refused("only report files of this vault can be downloaded (under $root)") }
+        let bytes: std.Vec<u8> = std.sys.Fs.read(file) catch { std.sys.IoError { kind, .. } => fail broken("$file: $kind") }
+        let parts = file.split("/")
+        ArtifactDownload { filename: parts[parts.len() - 1].clone(), mime_type: mime_of(file), content_base64: std.enc.base64_str(bytes, .Standard) }
+    }
+}
+
+priv fn broken(text: str) -> rpcbin.Fault { rpcbin.Fault { status: 1, code: -32603, text: "report build failed: $text" } }
+
+/// The main vault has the name `system`.
+priv fn reports() -> str needs { store.Place, planner.Home } {
+    let vault = store.Place.vault()
+    "${planner.Home.folder()}/reports/${if vault == 0 { "system" } else { "v$vault" }}"
+}
+
+/// The name with only small letters, digits and `_`, then the sid: two projects never share a folder.
+priv fn folder_of(name: str, sid: str) -> str {
+    let out = ""
+    let gap = false
+    let low = std.text.lower(name)
+    for i in 0..low.len() {
+        let c = low.byte(i)
+        if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') {
+            if gap && out.len() > 0 { out.push("_") }
+            gap = false
+            out.push(low[i..i + 1])
+        } else { gap = true }
+    }
+    if out.len() == 0 { sid.clone() } else { "${out}_$sid" }
+}
+
+priv fn booklet(title: str, day: str) -> str {
+    "title = \"$title\"\nsubtitle = \"Hero Planner, $day\"\nauthor = \"Hero Planner\"\ntemplate = \"clean-eu\"\nformats = [\"pdf\", \"docx\", \"ebook\"]\n\n[toc]\nenabled = true\ndepth = 2\n"
+}
+
+priv fn generate(parent: str, kind: str, out: str, formats: std.Vec<planner.documents.OutputFormat>) needs { std.sys.Net, std.tasks.Tasks, planner.Router } fails { rpcbin.Fault } {
+    let req = planner.documents.GenerateDocReq { collection: kind.clone(), doc: "md", destination: out.clone(), formats: .Some(formats.clone()), base_path: .Some(parent.clone()) }
+    let what = "$GENERATOR books.generate_doc"
+    try {
+        let p = planner.open_at(GENERATOR, "")?
+        defer { planner.close_at(p) }
+        let r = with_timeout(std.time.millis(MILLIS)) { provide { planner.documents.Books.Remote(p) } { planner.documents.Books.generate_doc(req)? } }
+        if !r.success { fail broken("$what failed") }
+    } catch {
+        std.tasks.Timeout => fail broken("$what did not answer in time"),
+        rpcbin.Fault { text, .. } => fail broken("$what error: $text"),
+    }
+}
+
+/// The first file in `out` that ends so. The ebook is one page of HTML with `-ebook` in its name.
+priv fn find_in(out: str, end: str, ebook: bool) -> str needs { std.sys.Fs } {
+    for f in std.sys.Fs.list(out) ?? [] { if f.name.ends_with(end) && f.name.ends_with("-ebook$end") == ebook { return "$out/${f.name}" } }
+    ""
+}
+
+priv fn mime_of(file: str) -> str {
+    if file.ends_with(".pdf") { "application/pdf" }
+    else if file.ends_with(".docx") { "application/vnd.openxmlformats-officedocument.wordprocessingml.document" }
+    else if file.ends_with(".html") { "text/html" }
+    else if file.ends_with(".md") { "text/markdown" }
+    else { "application/octet-stream" }
+}
+
+test "a report has a folder that no other project has" {
+    assert folder_of("Maker Shop!", "0a1b") == "maker_shop_0a1b"
+    assert folder_of("  Ünïted -- 7", "0a1b") == "n_ted_7_0a1b"
+    assert folder_of("計画", "0a1b") == "0a1b"
 }

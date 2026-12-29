@@ -72,6 +72,8 @@ pub fn main() -> u8 {
                         checked<planner.money.CurrencyRate>()?,
                         checked<planner.money.Entry>()?,
                         checked<planner.money.RevenueCenter>()?,
+                        checked<planner.peers.InvitationIn>()?,
+                        checked<planner.peers.Telling>()?,
                         checked<planner.plan.Deliverable>()?,
                         checked<planner.plan.Link>()?,
                         checked<planner.plan.Milestone>()?,

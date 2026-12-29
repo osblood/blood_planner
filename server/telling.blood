@@ -1,0 +1,157 @@
+/// The calls that other Heroes must still get, and the task that makes them. A row says which call, not what is in it:
+/// that is taken from the rows as they are then. All these calls may be done twice without harm.
+namespace planner
+
+priv const LONGEST_PAUSE: i64 = 900
+/// A copy that heard nothing for so long asks by itself.
+priv const QUIET: i64 = 1800
+
+/// That Hero must hear of it. One that waits already is replaced, so an answer to the old one cannot end the new one.
+pub fn tell(router_key: str, kind: planner.peers.TellingKind, project: str, member: str) needs { sql.Db, store.Place, std.sys.Clock } fails { rpcbin.Fault } {
+    forget(router_key, kind, project)?
+    if router_key.len() == 0 { return () }
+    let time = at(now())
+    let _ = store.set(planner.peers.Telling { router_key: router_key.clone(), kind, project_sid: project.clone(), member_sid: member.clone(), state: .Waiting, since: time, next_at: time })?
+}
+
+pub fn forget(router_key: str, kind: planner.peers.TellingKind, project: str) needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    for t in tellings(project)? { if t.router_key == router_key && t.kind == kind { let _ = store.delete<planner.peers.Telling>(sid_of(t))? } }
+}
+
+pub fn tellings(project: str) -> Vec<planner.peers.Telling> needs { sql.Db, store.Place } fails { rpcbin.Fault } { store.having<planner.peers.Telling>([store.word_cell("project_sid", project)])? }
+
+/// What is due now, oldest first.
+pub fn due() -> Vec<planner.peers.Telling> needs { sql.Db, store.Place, std.sys.Clock } fails { rpcbin.Fault } {
+    let time = now()
+    let out: Vec<planner.peers.Telling> = []
+    for t in store.all<planner.peers.Telling>()? { if t.state == .Waiting && t.next_at.secs <= time { out.push(t.clone()) } }
+    out.sort_by({ a, b => a.since.secs.cmp(b.since.secs) })
+    out
+}
+
+/// Makes the call at the Hero whose `guest` is given. When the row it is about is gone there is nothing left to say.
+pub fn make_call(t: planner.peers.Telling) needs { sql.Db, store.Place, planner.guest.GuestApi } fails { rpcbin.Fault } {
+    match t.kind {
+        .Invite => {
+            let .Some(m) = store.find<planner.project.Member>(t.member_sid)? else { return () }
+            let .Some(s) = share_of(t.project_sid)? else { return () }
+            if m.state != .Invited { return () }
+            let owner = owner_row(in_project<planner.project.Member>(t.project_sid)?, s.owner_person)
+            let _ = planner.guest.GuestApi.invite_put(planner.guest.Invite {
+                project_sid: t.project_sid.clone(), member_sid: t.member_sid.clone(), person: m.person.clone(), project_name: get_project(t.project_sid)?.name.clone(),
+                owner_name: if owner is .Some(o) { o.name.clone() } else { "" }, role: m.role,
+            })?
+        },
+        .Withdraw => { let _ = planner.guest.GuestApi.invite_withdraw(t.project_sid)? },
+        .Decline => { let _ = planner.guest.GuestApi.invite_decline(t.project_sid)? },
+        .Leave => { let _ = planner.guest.GuestApi.project_leave(t.project_sid)? },
+        .Changed => { let _ = planner.guest.GuestApi.project_changed(t.project_sid)? },
+    }
+}
+
+/// Seconds until the next try.
+priv fn pause(attempts: u32) -> i64 {
+    let p: i64 = 5
+    for _ in 0..attempts { p *= 2; if p >= LONGEST_PAUSE { return LONGEST_PAUSE } }
+    p
+}
+
+/// Writes down how it went: `f` is what went wrong. Does nothing when the row was replaced meanwhile.
+pub fn settle(t: planner.peers.Telling, f: Option<rpcbin.Fault>) needs { sql.Db, store.Place, std.sys.Clock } fails { rpcbin.Fault } {
+    let .Some(row) = store.find<planner.peers.Telling>(sid_of(t))? else { return () }
+    let .Some(e) = f else { let _ = store.delete<planner.peers.Telling>(sid_of(t))?; return () }
+    let time = now()
+    // An answer that says no is final; a Hero or a router that does not let us through can change.
+    row.state = if e.code == -32000 || e.code == -32602 { .Refused } else if time - row.since.secs > GIVE_UP { .Expired } else { .Waiting }
+    row.last_error = e.text.clone()
+    row.next_at = at(time + pause(row.attempts))
+    row.attempts += 1
+    // Only for an invitation somebody wants to see that it did not arrive.
+    if row.state != .Waiting && row.kind != .Invite { let _ = store.delete<planner.peers.Telling>(sid_of(t))?; return () }
+    let _ = store.set(row)?
+}
+
+/// Whether a copy must be brought in step now. `started`: when this server did.
+priv fn is_due(c: planner.share.SharedCopy, waiting: Vec<planner.share.PendingChange>, time: i64, started: i64) -> bool {
+    if c.state == .Ended { return false }
+    let last = if c.asked_at is .Some(t) { t.secs } else { 0 }
+    // Something new, or a new start, does not wait for the pause of what was before.
+    if last < started || (waiting.len() > 0 && waiting[waiting.len() - 1].sent_at.secs > last) { return true }
+    let since = if c.behind_since is .Some(t) { t.secs } else { time }
+    if waiting.len() > 0 && waiting[0].sent_at.secs < since { since = waiting[0].sent_at.secs }
+    if c.behind_since is .None && waiting.len() == 0 && c.state != .Joining { return time - last >= QUIET }
+    // The pause grows with the time that it does not work.
+    let grown = (last - since) / 2
+    time - last >= (if grown < 5 { 5 } else if grown > LONGEST_PAUSE { LONGEST_PAUSE } else { grown })
+}
+
+pub fn due_copies(started: i64) -> Vec<planner.share.SharedCopy> needs { sql.Db, store.Place, std.sys.Clock } fails { rpcbin.Fault } {
+    let time = now()
+    let out: Vec<planner.share.SharedCopy> = []
+    for c in store.all<planner.share.SharedCopy>()? { if is_due(c, pending_of(c.project_sid)?, time, started) { out.push(c.clone()) } }
+    out
+}
+
+/// Brings one copy in step with its owner, now.
+pub fn visit(c: planner.share.SharedCopy) needs { sql.Db, store.Place, std.sys.Clock, std.sys.Net, std.sys.Stdio, std.tasks.Tasks, Router } fails { rpcbin.Fault } {
+    let bad: Option<rpcbin.Fault> = try { with_timeout(std.time.millis(PATIENCE_MS)) {
+        let p = open_at_hero(hero_in(c.owner_address))?
+        defer { close_at(p) }
+        provide { planner.guest.GuestApi.Remote(p) } { sync(sid_of(c))? }
+        Option.None
+    } } catch {
+        std.tasks.Timeout => .Some(late("the Hero of ${shown_owner(c)}")),
+        rpcbin.Fault { status, code, text, data } => .Some(rpcbin.Fault { status, code, text, data }),
+    }
+    if bad is .Some(f) { went_wrong(sid_of(c), f)? }
+}
+
+priv fn say_at(t: planner.peers.Telling) -> Option<rpcbin.Fault> needs { sql.Db, store.Place, std.sys.Net, std.tasks.Tasks, Router } {
+    try { with_timeout(std.time.millis(PATIENCE_MS)) {
+        let p = open_at_hero(t.router_key)?
+        defer { close_at(p) }
+        provide { planner.guest.GuestApi.Remote(p) } { make_call(t)? }
+        Option.None
+    } } catch {
+        std.tasks.Timeout => .Some(late("the other Hero")),
+        rpcbin.Fault { status, code, text, data } => .Some(rpcbin.Fault { status, code, text, data }),
+    }
+}
+
+/// One round. A Hero that is not reached is left alone for the rest of it.
+priv fn share_round(started: i64) needs { sql.Db, store.Place, std.sys.Clock, std.sys.Net, std.sys.Stdio, std.tasks.Tasks, Router } fails { rpcbin.Fault } {
+    let off: Vec<str> = []
+    for t in due()? {
+        let bad = if off.contains(t.router_key) { Option.Some(late("the other Hero")) } else { say_at(t) }
+        if bad is .Some(f) && is_down(f) && !off.contains(t.router_key) { off.push(t.router_key.clone()) }
+        try { sql.tx_write() { tx => provide { sql.InTx(tx.id()) } { settle(t, bad)? } }? } catch {
+            rpcbin.Fault { status, code, text, data } => fail rpcbin.Fault { status, code, text, data },
+            e => fail store.broken(e),
+        }
+    }
+    for c in due_copies(started)? { visit(c)? }
+}
+
+/// Rounds until its task is cancelled. A round that fails is done again: the rows are still there.
+pub fn keep_sharing() needs { sql.Db, store.Place, std.sys.Clock, std.sys.Net, std.sys.Stdio, std.tasks.Tasks, Router } {
+    let started = now()
+    scope {
+        let until = std.tasks.scope_token()
+        while !until.wait_timeout(1000000000) {
+            try { share_round(started)? } catch { rpcbin.Fault { text, .. } => std.sys.Stdio.eprintln("sharing: $text") }
+        }
+    }
+}
+
+test "a copy is asked for when something changed, after a start, and once in half an hour" {
+    let c = planner.share.SharedCopy { project_sid: "", owner_project_sid: "", owner_member_sid: "", owner_row_sid: "", invite_sid: "", state: .Active, asked_at: .Some(at(10000)), role: .Member, ended: .None }
+    assert !is_due(c, [], 10010, 5) && is_due(c, [], 10010, 10005) && is_due(c, [], 11800, 5)
+    c.behind_since = .Some(at(9990))
+    assert !is_due(c, [], 10004, 5) && is_due(c, [], 10005, 5)
+    c.behind_since = .Some(at(1000))
+    assert !is_due(c, [], 10800, 5) && is_due(c, [], 10900, 5)
+    let p = planner.share.PendingChange { project_sid: "", change_id: "", local_sid: "", message_sid: "", op: .Set, table: .Cards, state: .Sending, sent_at: at(10001) }
+    assert is_due(c, [p.clone()], 10002, 5)
+    c.state = .Ended
+    assert !is_due(c, [p], 99999, 5)
+}

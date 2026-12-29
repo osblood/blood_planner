@@ -16,7 +16,12 @@ pub struct Names {
     priv left_out: Set<str>,
     /// In the first round the rows have no new sids yet.
     priv known: bool,
+    /// A sid that is not in it does not stay in any field: for rows of another Hero, where the same sid can be another row.
+    priv strict: bool = false,
 }
+
+/// For rows that come from another Hero, or go there. Its names are put in by the caller.
+priv fn strict_names() -> Names { Names { new: Map.new(), left_out: Set.new(), known: true, strict: true } }
 
 /// A field with `@ref`: its row must exist. In the first round it is empty; a row that the copy does
 /// not have is left out.
@@ -27,8 +32,11 @@ pub fn Names.row(n: Names, mut field: str, kind: str) {
 
 /// Any other field that names a row.
 pub fn Names.loose(n: Names, mut field: str, kind: str) {
-    if n.known && n.new.lookup("$kind:$field") is .Some(sid) { field = sid }
+    if n.known && n.new.lookup("$kind:$field") is .Some(sid) { field = sid } else if n.strict { field = "" }
 }
+
+/// A field that names a row of one kind or, when there is no such row, of the other.
+pub fn Names.either(n: Names, mut field: str, kind: str, other: str) { if n.known && n.new.lookup("$kind:$field") is .Some(_) { n.loose(mut field, kind) } else { n.loose(mut field, other) } }
 
 pub fn Names.all(n: Names, mut fields: Vec<str>, kind: str) { for i in 0..fields.len() { n.loose(mut fields[i], kind) } }
 
@@ -36,6 +44,18 @@ pub fn Names.items(n: Names, mut items: Vec<planner.project.ItemRef>) {
     for i in 0..items.len() { let kind = store.word(items[i].kind); n.loose(mut items[i].sid, kind) }
 }
 
+/// The project itself: it belongs to itself.
+impl Part for planner.project.Project {
+    fn project(x: Self) -> str { (x.sid ?? "").clone() }
+    fn move_to(mut x: Self, project: str) { x.sid = .None }
+    fn rename(mut x: Self, n: Names) {
+        n.all(mut x.purpose.reviewed_by, "member")
+        n.items(mut x.focus.now)
+        n.items(mut x.focus.next)
+        n.items(mut x.focus.later)
+        n.loose(mut x.focus.decision_sid, "decision")
+    }
+}
 impl Part for planner.project.Member {
     fn project(x: Self) -> str { x.project_sid.clone() }
     fn move_to(mut x: Self, project: str) { x.project_sid = project.clone(); x.sid = .None }
@@ -105,9 +125,7 @@ impl Part for planner.money.Entry {
         n.row(mut x.booking_sid, "booking")
         n.loose(mut x.center_sid, if x.kind == .Revenue { "revenue_center" } else { "cost_center" })
         if x.for_kind is .Some(k) { n.loose(mut x.for_sid, store.word(k)) }
-        let was = x.resource_sid.clone()
-        n.loose(mut x.resource_sid, "member")
-        if x.resource_sid == was { n.loose(mut x.resource_sid, "resource") }
+        n.either(mut x.resource_sid, "member", "resource")
     }
 }
 impl Part for planner.money.CurrencyRate {
@@ -240,11 +258,7 @@ pub fn write_copy(d: ProjectData, name: str, structure: bool) -> planner.project
     second(decisions, n)?
     second(focus_sessions, n)?
     p.sid = .Some(sid.clone())
-    n.all(mut p.purpose.reviewed_by, "member")
-    n.items(mut p.focus.now)
-    n.items(mut p.focus.next)
-    n.items(mut p.focus.later)
-    n.loose(mut p.focus.decision_sid, "decision")
+    Part.rename(mut p, n)
     let _ = store.set(p)?
     get_project(sid)?
 }

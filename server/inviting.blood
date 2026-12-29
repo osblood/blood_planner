@@ -1,0 +1,154 @@
+/// Invitations, on both sides: who is asked, who joins, and who is in a project.
+namespace planner
+
+pub const SIGN_IN: str = "Sign in first: sharing needs to know who you are."
+priv const NO_COMMUNICATOR: str = "Your Communicator did not answer, so nothing was sent. Try again in a minute."
+
+pub fn signed_in() -> str needs { rpcbin.Caller } fails { rpcbin.Fault } { let who = person(); if who.len() == 0 { fail forbidden(SIGN_IN) }; who }
+
+// ── the owner ────────────────────────────────────────────────────────────
+
+priv fn only_owner(name: str) -> rpcbin.Fault { forbidden("Only $name can share this project or change who is in it.") }
+
+/// Fails unless the caller owns the project. Gives its share, when it has one.
+pub fn must_own(project: str) -> Option<planner.share.Share> needs { sql.Db, store.Place, rpcbin.Caller } fails { rpcbin.Fault } {
+    if copy_of(project)? is .Some(c) { fail only_owner(shown_owner(c)) }
+    let found = share_of(project)?
+    if found is .Some(s) && s.owner_person != person() { fail only_owner(if owner_row(in_project<planner.project.Member>(project)?, s.owner_person) is .Some(o) { o.name.clone() } else { "the owner" }) }
+    found
+}
+
+pub struct Asked { pub hero: str, pub address: str, pub name: str }
+
+/// Whom an invitation is for. Asks the Communicator, so no transaction may be open.
+pub fn whom(req: planner.share.ShareInviteReq) -> Asked needs { sql.Db, store.Place, rpcbin.Caller, Friends } fails { rpcbin.Fault } {
+    let _ = signed_in()?
+    let _ = get_project(req.project_sid)?
+    let _ = must_own(req.project_sid)?
+    let address = std.text.lower(std.text.trim(req.address))
+    if !is_address(address) { fail store.refused("Pick a contact on another Hero.") }
+    if store.Place.vault() != 0 { fail store.refused("Only projects in your main vault can be shared for now.") }
+    let hero = hero_in(address)
+    let friend: Option<str> = Friends.name_of(hero, user_in(address)) catch { rpcbin.Fault { .. } => fail rpcbin.Fault { status: 1, code: -32603, text: NO_COMMUNICATOR } }
+    let .Some(known) = friend else { fail forbidden("You can share a project only with people you have both accepted as contacts. Send them a message first.") }
+    let name = std.text.trim(req.name)
+    if name.len() == 0 { name = std.text.trim(known) }
+    Asked { hero, name: if name.len() == 0 { address.clone() } else { name }, address }
+}
+
+/// Whether the invitation of this member did not arrive, and will not.
+pub fn is_lost(m: planner.project.Member) -> bool needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    if m.state != .Invited { return false }
+    tellings(m.project_sid)?.any({ t => t.kind == .Invite && t.member_sid == (m.sid ?? "") && t.state != .Waiting })
+}
+
+priv fn megabytes(n: u64) -> str { std.text.fmt_f64_fixed_ties_even(n.to_f64() / MOST_BYTES.to_f64(), 1) }
+
+pub fn invite(req: planner.share.ShareInviteReq, to: Asked) -> planner.project.Member needs { sql.Db, store.Place, std.sys.Clock, std.sys.Random, rpcbin.Caller } fails { rpcbin.Fault } {
+    let me = signed_in()?
+    let shared = must_own(req.project_sid)?
+    let all = in_project<planner.project.Member>(req.project_sid)?
+    let row = planner.project.Member { project_sid: req.project_sid.clone(), name: "", role: req.role, state: .Invited, capacity_days: 20.0, address: to.address.clone() }
+    for m in all { if std.text.lower(m.address) == to.address { row = m.clone() } }
+    if takes_part(row) && row.sid is .Some(_) && !is_lost(row)? { fail store.refused("${row.name} already takes part in this project.") }
+    let size = size_of(req.project_sid)?
+    if size > MOST_BYTES { fail store.refused("${get_project(req.project_sid)?.name} is too big to share yet: ${megabytes(size)} MB, and a shared project can be at most 1 MB.") }
+    let given = std.text.lower(std.text.trim(req.person))
+    let seen = if shared is .Some(_) { look_at_mine(req.project_sid)? } else { [] }
+    if shared is .None { let _ = store.set(planner.share.Share { project_sid: req.project_sid.clone(), owner_person: me.clone() })? }
+    // The row of the owner says who that is.
+    if owner_row(all, me) is .Some(o) && o.person.len() == 0 { o.person = me.clone(); let _ = store.set(o)? }
+    row.name = to.name.clone()
+    row.role = req.role
+    row.state = .Invited
+    row.person = if given.len() > 0 { given } else { user_in(to.address) }
+    let sid = store.set(row)?
+    tell(to.hero, .Invite, req.project_sid, sid)?
+    note_writes(seen, "", "")?
+    store.get(sid)?
+}
+
+/// A member of a project that the caller owns and shares.
+pub fn owned_member(sid: str) -> planner.project.Member needs { sql.Db, store.Place, rpcbin.Caller } fails { rpcbin.Fault } {
+    let .Some(m) = store.find<planner.project.Member>(sid)? else { fail missing("member `$sid`") }
+    if must_own(m.project_sid)? is .None { fail store.refused("this project is not shared with anyone on another Hero") }
+    m
+}
+
+// ── the invited person ───────────────────────────────────────────────────
+
+pub fn invitation(hero: str, project: str) -> Option<planner.peers.InvitationIn> needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    for i in store.having<planner.peers.InvitationIn>([store.word_cell("project_sid", project), store.word_cell("router_key", hero)])? { return .Some(i.clone()) }
+    .None
+}
+
+/// The copy that is fed from there and did not end.
+pub fn live_copy(hero: str, project: str) -> Option<planner.share.SharedCopy> needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    if hero.len() == 0 { return .None }
+    for c in store.having<planner.share.SharedCopy>([store.word_cell("owner_project_sid", project)])? { if hero_in(c.owner_address) == hero && c.state != .Ended { return .Some(c.clone()) } }
+    .None
+}
+
+pub fn invited(x: planner.guest.Invite, hero: str, label: str) needs { sql.Db, store.Place, std.sys.Clock, rpcbin.Caller } fails { rpcbin.Fault } {
+    if x.project_sid.len() == 0 || x.member_sid.len() == 0 || x.project_name.len() > 1000 || x.owner_name.len() > 1000 { fail store.refused("an invitation names a project and a member") }
+    let i = invitation(hero, x.project_sid)? ?? planner.peers.InvitationIn { router_key: hero.clone(), project_sid: x.project_sid.clone(), member_sid: "", role: x.role, state: .Pending, received_at: at(now()) }
+    // The same one again, while it was answered already: a call that was made twice.
+    if i.member_sid == x.member_sid && i.state == .Accepted && live_copy(hero, x.project_sid)? is .Some(_) { return () }
+    i.user_key = person()
+    i.member_sid = x.member_sid.clone()
+    i.person = std.text.lower(x.person)
+    i.project_name = x.project_name.clone()
+    i.owner_name = x.owner_name.clone()
+    i.label = label.clone()
+    i.role = x.role
+    i.state = .Pending
+    i.received_at = at(now())
+    let _ = store.set(i)?
+}
+
+pub fn inviter(i: planner.peers.InvitationIn) -> str { if store.is_blank(i.label) { i.owner_name.clone() } else { i.label.clone() } }
+
+/// An invitation for the caller.
+pub fn my_invitation(sid: str, who: str) -> planner.peers.InvitationIn needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    let found: Option<planner.peers.InvitationIn> = store.find<planner.peers.InvitationIn>(sid) catch { rpcbin.Fault { .. } => .None }
+    let .Some(i) = found else { fail missing("invitation `$sid`") }
+    if i.person.len() > 0 && i.person != who { fail forbidden("This invitation is for someone else.") }
+    if i.state == .Withdrawn { fail missing("invitation `$sid`") }
+    i
+}
+
+/// Accepts, and gives the copy that is to be filled. Twice gives the same one.
+pub fn join(i: planner.peers.InvitationIn, who: str) -> str needs { sql.Db, store.Place, std.sys.Clock } fails { rpcbin.Fault } {
+    if i.state == .Declined { fail forbidden("You declined this invitation. Ask ${inviter(i)} to send a new one.") }
+    let sid = i.sid ?? ""
+    let c = live_copy(i.router_key, i.project_sid)? ?? planner.share.SharedCopy { project_sid: "", owner_project_sid: i.project_sid.clone(), owner_member_sid: "", owner_row_sid: "", invite_sid: "", role: i.role, state: .Joining, ended: .None }
+    if c.sid is .Some(have) && c.invite_sid == sid && i.state == .Accepted { return have.clone() }
+    c.owner_address = "${i.user_key}@${i.router_key}"
+    c.owner_name = i.owner_name.clone()
+    c.owner_label = i.label.clone()
+    c.owner_member_sid = i.member_sid.clone()
+    if c.name.len() == 0 { c.name = i.project_name.clone() }
+    c.role = i.role
+    c.invite_sid = sid.clone()
+    // Also a copy that is there joins again: the owner put the person on invited.
+    c.state = .Joining
+    c.seq = 0
+    c.asked_at = .None
+    let mine = i.clone()
+    mine.state = .Accepted
+    if mine.person.len() == 0 { mine.person = who.clone() }
+    let _ = store.set(mine)?
+    store.set(c)?
+}
+
+pub fn decline(i: planner.peers.InvitationIn) -> bool needs { sql.Db, store.Place, std.sys.Clock } fails { rpcbin.Fault } {
+    if i.state == .Accepted {
+        if live_copy(i.router_key, i.project_sid)? is .Some(c) { fail store.refused("You already joined this project. To stop, leave it from the project's menu; ${shown_owner(c)} will see that you left.") }
+        return true
+    }
+    if i.state == .Pending { tell(i.router_key, .Decline, i.project_sid, i.member_sid)? }
+    let x = i.clone()
+    x.state = .Declined
+    let _ = store.set(x)?
+    true
+}

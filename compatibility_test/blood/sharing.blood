@@ -1,0 +1,114 @@
+/// Sharing, on a real service. hero_router lets a program of this Hero open a session for another router key, so this
+/// plays the other Hero, Bob; only the network between two Heroes is left out. Bob is a contact in the
+/// blood_communicator of this Hero for as long as the test lasts.
+namespace compat
+
+priv const BOB: str = "b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0"
+priv const EVE: str = "e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0"
+priv const ANN: str = "a000000000000000000000000000000000000001"
+priv const BOBS: str = "b000000000000000000000000000000000000002"
+
+/// The two methods of the address book that make a contact and take it away.
+@derive(rpcbin.Api)
+@rpcbin.Api(domain: "contacts")
+pub shareable service Book {
+    fn contact_set(data: planner.communicator.Contact) -> str fails { rpcbin.Fault }
+    fn contact_delete(sid: str) -> bool fails { rpcbin.Fault }
+}
+
+priv fn as_one(service: str, router_key: str, user_key: str) -> rpcbin.Peer needs { std.sys.Net, std.sys.Env } fails { rpcbin.Fault } {
+    let ask = rpcbin.LocalSession { service: service.clone(), router_key: if router_key.len() == 0 { .None } else { .Some(router_key.clone()) }, user_key: .Some(user_key.clone()) }
+    rpcbin.Peer { service: service.clone(), path: rpcbin.socket_of(service), session: provide { rpcbin.Sessions.Remote(rpcbin.router()) } { rpcbin.Sessions.session_open_local(ask)?.rpc_session.bytes } }
+}
+
+priv fn code<T>(r: Result<T, rpcbin.Fault>) -> i64 { match r { .Ok(_) => 0, .Err(rpcbin.Fault { code, .. }) => code } }
+priv fn words<T>(r: Result<T, rpcbin.Fault>) -> str { match r { .Ok(_) => "", .Err(rpcbin.Fault { text, .. }) => text.clone() } }
+
+pub fn sharing(service: str) -> u8 needs { std.sys.Net, std.sys.Env, std.sys.Stdio, std.sys.Clock } fails { rpcbin.Fault } {
+    let book = peer_of("blood_communicator")?
+    let contact = provide { Book.Remote(book) } { Book.contact_set(planner.communicator.Contact { display_name: "test_ Bob", first_name: "test_ Bob", router_key: BOB, user_key: BOBS, trust: .Allowed })? }
+    defer { let _ = provide { Book.Remote(book) } { Book.contact_delete(contact) ?? false } }
+    let ann = as_one(service, "", ANN)?
+    let bob = as_one(service, BOB, BOBS)?
+    let eve = as_one(service, EVE, BOBS)?
+    let bad = owner_side(ann, bob, eve)?
+    bad |= invited_side(ann, bob, eve)?
+    bad
+}
+
+priv fn owner_side(ann: rpcbin.Peer, bob: rpcbin.Peer, eve: rpcbin.Peer) -> u8 needs { std.sys.Net, std.sys.Stdio, std.sys.Clock } fails { rpcbin.Fault } {
+    let bad: u8 = 0
+    let (p, m) = provide { planner.project.ProjectApi.Remote(ann), planner.plan.PlanRows.Remote(ann) } {
+        let p = planner.project.ProjectApi.project_create(planner.project.ProjectCreateReq { name: "test_ Sharing ${std.sys.Clock.wall().ns}", lead: planner.project.MemberSpec { name: "Ann" } })?.sid ?? ""
+        (p.clone(), planner.plan.PlanRows.milestone_set(planner.plan.Milestone { project_sid: p, code: "M1", title: "test_ open", owner_sid: "" })?)
+    }
+    // Another Hero gets to `guest`, and to nothing else.
+    bad |= right("another Hero reads no project, and writes none", provide { planner.project.ProjectRows.Remote(bob), planner.project.ProjectApi.Remote(bob), planner.share.ShareApi.Remote(bob) } {
+        code(try planner.project.ProjectRows.project_list()) == -32001 && code(try planner.project.ProjectApi.project_export(p)) == -32001 && code(try planner.project.ProjectApi.project_remove(p)) == -32001 && code(try planner.share.ShareApi.share_home()) == -32001
+    })
+    let invite = planner.share.ShareInviteReq { project_sid: p.clone(), address: "$BOBS@$BOB", role: .Member }
+    let member = provide { planner.share.ShareApi.Remote(ann) } {
+        let stranger = invite.clone()
+        stranger.address = "$BOBS@$EVE"
+        bad |= right("somebody who is no contact is not invited", words(try planner.share.ShareApi.share_invite(stranger)).starts_with("You can share a project only with people"))
+        let x = planner.share.ShareApi.share_invite(invite)?
+        bad |= right("Bob is invited, under the name he has in the address book", x.name == "test_ Bob" && x.state == .Invited)
+        bad |= right("and not twice", words(try planner.share.ShareApi.share_invite(invite)) == "test_ Bob already takes part in this project.")
+        x.member_sid.clone()
+    }
+    // There is no Hero with this key, so what he must hear waits.
+    let why = ""
+    for _ in 0..50 {
+        for t in provide { planner.peers.PeersRows.Remote(ann) } { planner.peers.PeersRows.telling_list_full()? } { if t.project_sid == p { why = t.last_error.clone() } }
+        if why.len() > 0 { break }
+        std.sys.Clock.sleep(std.time.millis(100))
+    }
+    bad |= right("the invitation waits until his Hero is reached: $why", why.len() > 0)
+
+    let ask = planner.guest.ChangesAsk { project_sid: p.clone() }
+    bad |= right("a stranger hears that there is no such project", provide { planner.guest.GuestApi.Remote(eve) } { code(try planner.guest.GuestApi.project_join(p)) == -32000 && code(try planner.guest.GuestApi.project_changes(ask)) == -32000 })
+    provide { planner.guest.GuestApi.Remote(bob) } {
+        let all = planner.guest.GuestApi.project_join(p)?
+        bad |= right("Bob joins and gets the project, without an address", all.whole && all.data.contains("test_ open") && !all.data.contains(BOB) && !all.data.contains(ANN))
+        let row = std.json.encode(planner.plan.Milestone { project_sid: "", code: "M1", title: "test_ of Bob", owner_sid: "" })
+        let change = planner.guest.Change { project_sid: p.clone(), change_id: "$member-${std.sys.Clock.wall().ns}", op: .Create, table: .Milestones, sid: "", row }
+        let made = planner.guest.GuestApi.change_put(change)?
+        let again = planner.guest.GuestApi.change_put(change)?
+        let there = provide { planner.plan.PlanRows.Remote(ann) } { planner.plan.PlanRows.milestone_get(made.sid)? }
+        bad |= right("what Bob makes is there once, with a free code: ${there.code}", made.taken && again.sid == made.sid && there.title == "test_ of Bob" && there.code == "M2")
+        ask.have_seq = all.seq
+        let had = planner.guest.GuestApi.project_changes(ask)?
+        let _ = provide { planner.plan.PlanRows.Remote(ann) } { planner.plan.PlanRows.milestone_delete(m)? }
+        let got = planner.guest.GuestApi.project_changes(ask)?
+        bad |= right("a row that Ann removes comes as one more change", !got.whole && got.updates.len() == had.updates.len() + 1 && got.updates[got.updates.len() - 1].op == .Delete)
+        let _ = provide { planner.share.ShareApi.Remote(ann) } { planner.share.ShareApi.share_role_set(planner.share.MemberRoleReq { member_sid: member.clone(), role: .Viewer })? }
+        change.change_id = "${change.change_id}-again"
+        bad |= right("as a viewer Bob only reads", planner.guest.GuestApi.change_put(change)?.reason == "You can only read this project." && planner.guest.GuestApi.project_changes(ask)?.role == .Viewer)
+        let _ = provide { planner.share.ShareApi.Remote(ann) } { planner.share.ShareApi.share_remove(member)? }
+        bad |= right("removed, he gets nothing more", code(try planner.guest.GuestApi.project_changes(ask)) == -32000)
+    }
+    let started = std.sys.Clock.now()
+    provide { planner.plan.PlanRows.Remote(ann) } { for i in 0..500 { let _ = planner.plan.PlanRows.milestone_set(planner.plan.Milestone { project_sid: p.clone(), title: "test_ $i", owner_sid: "" })? } }
+    let each = (std.sys.Clock.now() - started) / 500000
+    bad |= right("a write in a shared project that grows to 500 rows takes $each microseconds", each < 50000)
+    let _ = provide { planner.project.ProjectApi.Remote(ann) } { planner.project.ProjectApi.project_remove(p)? }
+    bad
+}
+
+priv fn invited_side(ann: rpcbin.Peer, bob: rpcbin.Peer, eve: rpcbin.Peer) -> u8 needs { std.sys.Net, std.sys.Stdio, std.sys.Clock } fails { rpcbin.Fault } {
+    let bad: u8 = 0
+    let x = planner.guest.Invite { project_sid: "test_p", member_sid: "test_m", person: ANN, project_name: "test_ of Bob", owner_name: "Bobby", role: .Member }
+    bad |= right("no invitation from a stranger", provide { planner.guest.GuestApi.Remote(eve) } { code(try planner.guest.GuestApi.invite_put(x)) == -32000 })
+    bad |= right("one from Bob", provide { planner.guest.GuestApi.Remote(bob) } { planner.guest.GuestApi.invite_put(x)? && planner.guest.GuestApi.invite_put(x)? })
+    provide { planner.share.ShareApi.Remote(ann) } {
+        let home = planner.share.ShareApi.share_home()?
+        bad |= right("Ann sees it once, with the name from her address book", home.invitations.len() == 1 && home.invitations[0].owner_name == "test_ Bob")
+        let joined = planner.share.ShareApi.share_join(home.invitations[0].invite_sid)?
+        bad |= right("she joins; the project comes when his Hero is there", joined.state == .Joining && planner.share.ShareApi.share_home()?.shared.len() == 1)
+    }
+    // Only this Hero itself hands in messages, and none is taken.
+    let hook = planner.share.ServiceMessageIn { sid: "", kind: "planner.update", key: "", sent_at: rpcbin.Time { secs: 0 } }
+    bad |= right("a message of the older way is not taken", provide { planner.share.ShareApi.Remote(ann) } { code(try planner.share.ShareApi.service_message_receive(hook)) == -32001 })
+    bad |= right("his sign that something changed is heard, a stranger's is not", provide { planner.guest.GuestApi.Remote(bob) } { planner.guest.GuestApi.project_changed("test_p")? } && !provide { planner.guest.GuestApi.Remote(eve) } { planner.guest.GuestApi.project_changed("test_p")? })
+    bad
+}

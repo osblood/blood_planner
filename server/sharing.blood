@@ -1,0 +1,325 @@
+/// Sharing a project with other Heroes: what both sides use. The owner's project is the project; everybody else has a
+/// copy. A change in a copy goes to the owner by `guest.change_put`, and what the owner has goes to a copy because
+/// that copy asks for it, by number. So there is one order, that of the owner, and nothing can be missed.
+///
+/// `owner.blood` is the side of the owner, `copy.blood` that of a copy, `telling.blood` the calls to other Heroes.
+namespace planner
+
+/// The most of a project, or of one change, that goes to another Hero at once.
+pub const MOST_BYTES: u64 = 1048576
+pub const KEEP_CHANGES: u64 = 500
+pub const GIVE_UP: i64 = 7 * DAY
+
+// ── addresses: <user_key>@<router key> ───────────────────────────────────
+
+pub fn hero_in(address: str) -> str { let p = address.split("@"); if p.len() == 2 { std.text.lower(std.text.trim(p[1])) } else { "" } }
+pub fn user_in(address: str) -> str { std.text.lower(std.text.trim(address.split("@")[0])) }
+
+priv fn is_hex(s: str) -> bool { for i in 0..s.len() { let c = s.byte(i); if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) { return false } }; s.len() > 0 }
+
+pub fn is_address(address: str) -> bool { user_in(address).len() > 0 && !user_in(address).contains(" ") && hero_in(address).len() == 64 && is_hex(hero_in(address)) }
+
+/// Whether the caller with these keys is who lives at `address`. Not every call names the person.
+pub fn is_at(address: str, router_key: str, user_key: str) -> bool { router_key.len() > 0 && hero_in(address) == router_key && (user_key.len() == 0 || user_in(address) == user_key) }
+
+pub fn forbidden(text: str) -> rpcbin.Fault { rpcbin.Fault { status: 4, code: -32001, text: text.clone() } }
+
+pub fn not_shared(why: planner.share.CopyEnd) -> rpcbin.Fault { rpcbin.declared(0, "this project is not shared with you", .Some(std.json.encode(planner.guest.NotShared { why }))) }
+
+/// Why a project is not shared with us any more, when that is what the owner said.
+pub fn why_not_shared(f: rpcbin.Fault) -> Option<planner.share.CopyEnd> {
+    if f.code != -32000 { return .None }
+    let .Some(data) = f.data else { return .None }
+    try { .Some(std.json.decode<planner.guest.NotShared>(data)?.why) } catch { std.json.Bad { .. } => .None }
+}
+
+// ── who a project is of ──────────────────────────────────────────────────
+
+pub fn share_of(project: str) -> Option<planner.share.Share> needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    for s in store.having<planner.share.Share>([store.word_cell("project_sid", project)])? { return .Some(s.clone()) }
+    .None
+}
+
+pub fn copy_of(project: str) -> Option<planner.share.SharedCopy> needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    if project.len() == 0 { return .None }
+    for c in store.having<planner.share.SharedCopy>([store.word_cell("project_sid", project)])? { return .Some(c.clone()) }
+    .None
+}
+
+pub fn shown_owner(c: planner.share.SharedCopy) -> str { if store.is_blank(c.owner_label) { c.owner_name.clone() } else { c.owner_label.clone() } }
+
+/// The row of the owner: the one with their person, or else the first lead on this Hero.
+pub fn owner_row(all: Vec<planner.project.Member>, person: str) -> Option<planner.project.Member> {
+    for m in all { if person.len() > 0 && m.person == person && m.address.len() == 0 { return .Some(m.clone()) } }
+    for m in all { if m.role == .Lead && m.address.len() == 0 { return .Some(m.clone()) } }
+    .None
+}
+
+/// Whether somebody on another Hero takes part, or is asked to.
+pub fn takes_part(m: planner.project.Member) -> bool { m.address.len() > 0 && (m.state == .Active || m.state == .Invited) }
+
+// ── rows as text ─────────────────────────────────────────────────────────
+
+/// These are not of the person who changes a row.
+priv fn is_own(field: str) -> bool { field == "sid" || field == "project_sid" || field == "created_at" || field == "updated_at" }
+
+/// The fields in which two rows of one type differ.
+pub fn changed_fields(a: str, b: str) -> Vec<str> fails { std.json.Bad } {
+    let was = std.json.Doc.parse(a)?
+    let is = std.json.Doc.parse(b)?
+    let old = was.root()
+    let new = is.root()
+    let out: Vec<str> = []
+    let f = new.fields()
+    while f.next(new) is .Some(x) {
+        let key = x.key_str()
+        if is_own(key) { continue }
+        let same = if old.get(key) is .Some(o) { text_of(o) == text_of(x.value) } else { false }
+        if !same { out.push(key.clone()) }
+    }
+    out
+}
+
+/// `base`, with these fields as they are in `over`.
+pub fn merged(base: str, over: str, fields: Vec<str>) -> str fails { std.json.Bad } {
+    let below = std.json.Doc.parse(base)?
+    let above = std.json.Doc.parse(over)?
+    let b = below.root()
+    let a = above.root()
+    let parts: Vec<str> = []
+    let f = b.fields()
+    while f.next(b) is .Some(x) {
+        let key = x.key_str()
+        let value = if fields.contains(key) && a.get(key) is .Some(v) { text_of(v) } else { text_of(x.value) }
+        parts.push("${std.json.encode(key)}:$value")
+    }
+    "{${std.text.join(parts, ",")}}"
+}
+
+/// The names of the fields in a row that is only a part.
+pub fn fields_in(row: str) -> Vec<str> fails { std.json.Bad } {
+    let doc = std.json.Doc.parse(row)?
+    let r = doc.root()
+    let out: Vec<str> = []
+    let f = r.fields()
+    while f.next(r) is .Some(x) { out.push(x.key_str().clone()) }
+    out
+}
+
+priv fn read_word(row: str, field: str) -> str fails { std.json.Bad } { let doc = std.json.Doc.parse(row)?; if doc.root().get(field) is .Some(v) { std.json.decode<str>(text_of(v))? } else { "" } }
+
+/// "" when there is no such field, or when it is no word.
+priv fn word_in(row: str, field: str) -> str { read_word(row, field) ?? "" }
+
+/// How a person knows a row: its code, and its title or name.
+pub fn title_in(row: str) -> str {
+    let name = word_in(row, "title")
+    if name.len() == 0 { name = word_in(row, "name") }
+    std.text.trim("${word_in(row, "code")} $name")
+}
+
+priv fn bad_row(e: std.json.Bad) -> rpcbin.Fault { rpcbin.Fault { status: 1, code: -32603, text: "a row that cannot be read: $e" } }
+
+pub fn row_from<T: std.Json + store.Obin>(text: str) -> T fails { rpcbin.Fault } {
+    try { let doc = std.json.Doc.parse(text)?; completed<T>(doc.root())? } catch { e => fail bad_row(e) }
+}
+
+// ── tables ───────────────────────────────────────────────────────────────
+
+/// The name of a table in an export, and in `sid_map`.
+pub fn table_word(t: planner.share.ShareTable) -> str { store.word(t) }
+
+priv fn place(t: planner.share.ShareTable, sid: str) -> str { "${store.word(t)}/$sid" }
+
+/// The kind of the rows of a table, as [[Names]] has it.
+priv fn kind_of(table: str) -> str {
+    match table {
+        "project" => "project",
+        "members" => store.Row.kind<planner.project.Member>(),
+        "beneficiaries" => store.Row.kind<planner.project.Beneficiary>(),
+        "measures" => store.Row.kind<planner.project.Measure>(),
+        "swots" => store.Row.kind<planner.plan.Swot>(),
+        "milestones" => store.Row.kind<planner.plan.Milestone>(),
+        "requirements" => store.Row.kind<planner.plan.Requirement>(),
+        "deliverables" => store.Row.kind<planner.plan.Deliverable>(),
+        "boards" => store.Row.kind<planner.board.Board>(),
+        "cards" => store.Row.kind<planner.board.Card>(),
+        "resources" => store.Row.kind<planner.resource.Resource>(),
+        "bookings" => store.Row.kind<planner.resource.Booking>(),
+        "cost_centers" => store.Row.kind<planner.money.CostCenter>(),
+        "revenue_centers" => store.Row.kind<planner.money.RevenueCenter>(),
+        "entries" => store.Row.kind<planner.money.Entry>(),
+        "currency_rates" => store.Row.kind<planner.money.CurrencyRate>(),
+        "code_links" => store.Row.kind<planner.code.CodeLink>(),
+        "links" => store.Row.kind<planner.plan.Link>(),
+        "notes" => store.Row.kind<planner.plan.Note>(),
+        "decisions" => store.Row.kind<planner.project.Decision>(),
+        "focus_sessions" => store.Row.kind<planner.project.FocusSession>(),
+        _ => "",
+    }
+}
+
+/// A project with one row and nothing else.
+priv fn only_row(t: planner.share.ShareTable, row: str) -> ProjectData fails { rpcbin.Fault } {
+    read(if t == .Project { "{\"project\":$row}" } else { "{\"${store.word(t)}\":[$row]}" }) catch { e => fail bad_row(e) }
+}
+
+/// For another Hero: how people are reached does not travel.
+priv fn without_addresses(mut d: ProjectData) { for i in 0..d.members.len() { d.members[i].person = ""; d.members[i].address = ""; d.members[i].invite_sid = ""; d.members[i].pubkey = "" } }
+
+/// The whole project as another Hero gets it.
+priv fn text_for_others(project: str) -> str needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    let d = load(project)?
+    without_addresses(mut d)
+    std.json.encode(d)
+}
+
+/// The one row in `d`.
+priv fn row_text(t: planner.share.ShareTable, d: ProjectData) -> str {
+    match t {
+        .Project => std.json.encode(d.project),
+        .Members => std.json.encode(d.members[0]),
+        .Beneficiaries => std.json.encode(d.beneficiaries[0]),
+        .Measures => std.json.encode(d.measures[0]),
+        .Swots => std.json.encode(d.swots[0]),
+        .Milestones => std.json.encode(d.milestones[0]),
+        .Requirements => std.json.encode(d.requirements[0]),
+        .Deliverables => std.json.encode(d.deliverables[0]),
+        .Boards => std.json.encode(d.boards[0]),
+        .Cards => std.json.encode(d.cards[0]),
+        .Resources => std.json.encode(d.resources[0]),
+        .Bookings => std.json.encode(d.bookings[0]),
+        .CostCenters => std.json.encode(d.cost_centers[0]),
+        .RevenueCenters => std.json.encode(d.revenue_centers[0]),
+        .Entries => std.json.encode(d.entries[0]),
+        .CurrencyRates => std.json.encode(d.currency_rates[0]),
+        .CodeLinks => std.json.encode(d.code_links[0]),
+        .Links => std.json.encode(d.links[0]),
+        .Notes => std.json.encode(d.notes[0]),
+        .Decisions => std.json.encode(d.decisions[0]),
+        .FocusSessions => std.json.encode(d.focus_sessions[0]),
+    }
+}
+
+priv fn rename_rows<T: Part>(mut rows: Vec<T>, n: Names) { for i in 0..rows.len() { Part.rename(mut rows[i], n) } }
+
+priv fn rename_all(mut d: ProjectData, n: Names) {
+    Part.rename(mut d.project, n)
+    rename_rows(mut d.members, n)
+    rename_rows(mut d.beneficiaries, n)
+    rename_rows(mut d.measures, n)
+    rename_rows(mut d.swots, n)
+    rename_rows(mut d.milestones, n)
+    rename_rows(mut d.requirements, n)
+    rename_rows(mut d.deliverables, n)
+    rename_rows(mut d.boards, n)
+    rename_rows(mut d.cards, n)
+    rename_rows(mut d.resources, n)
+    rename_rows(mut d.bookings, n)
+    rename_rows(mut d.cost_centers, n)
+    rename_rows(mut d.revenue_centers, n)
+    rename_rows(mut d.entries, n)
+    rename_rows(mut d.currency_rates, n)
+    rename_rows(mut d.code_links, n)
+    rename_rows(mut d.links, n)
+    rename_rows(mut d.notes, n)
+    rename_rows(mut d.decisions, n)
+    rename_rows(mut d.focus_sessions, n)
+}
+
+// ── what a call changed ──────────────────────────────────────────────────
+
+/// One row that a call wrote or removed. `before` and `after` are the whole row; "" when there was none.
+pub struct Write { pub op: planner.share.ShareOp, pub table: planner.share.ShareTable, pub sid: str, pub fields: Vec<str>, pub before: str, pub after: str }
+
+priv fn compare<T: store.Row + store.Obin + std.Json>(table: planner.share.ShareTable, was: Vec<T>, is: Vec<T>, mut made: Vec<Write>, mut gone: Vec<Write>) fails { std.json.Bad } {
+    let old: Map<str, u64> = Map.new()
+    for i in 0..was.len() { let _ = old.insert(store.Row.sid(was[i]), i) }
+    let there: Set<str> = Set.new()
+    for x in is {
+        let sid = store.Row.sid(x)
+        let _ = there.insert(sid.clone())
+        let .Some(i) = old.lookup(sid) else { made.push(Write { op: .Create, table, sid, fields: [], before: "", after: std.json.encode(x) }); continue }
+        if store.row_bytes(was[i]) == store.row_bytes(x) { continue }
+        let (before, after) = (std.json.encode(was[i]), std.json.encode(x))
+        let fields = changed_fields(before, after)?
+        if fields.len() > 0 { made.push(Write { op: .Set, table, sid, fields, before, after }) }
+    }
+    for x in was { if !there.contains(store.Row.sid(x)) { gone.push(Write { op: .Delete, table, sid: store.Row.sid(x), fields: [], before: std.json.encode(x), after: "" }) } }
+}
+
+/// What differs, in an order in which it can be done again: what is pointed at comes first, and goes last.
+priv fn differences(was: ProjectData, is: ProjectData) -> Vec<Write> fails { rpcbin.Fault } {
+    let made: Vec<Write> = []
+    let gone: Vec<Write> = []
+    try {
+        compare(.Members, was.members, is.members, mut made, mut gone)?
+        compare(.CostCenters, was.cost_centers, is.cost_centers, mut made, mut gone)?
+        compare(.Beneficiaries, was.beneficiaries, is.beneficiaries, mut made, mut gone)?
+        compare(.Measures, was.measures, is.measures, mut made, mut gone)?
+        compare(.Swots, was.swots, is.swots, mut made, mut gone)?
+        compare(.Milestones, was.milestones, is.milestones, mut made, mut gone)?
+        compare(.Requirements, was.requirements, is.requirements, mut made, mut gone)?
+        compare(.Deliverables, was.deliverables, is.deliverables, mut made, mut gone)?
+        compare(.Boards, was.boards, is.boards, mut made, mut gone)?
+        compare(.Cards, was.cards, is.cards, mut made, mut gone)?
+        compare(.Resources, was.resources, is.resources, mut made, mut gone)?
+        compare(.Bookings, was.bookings, is.bookings, mut made, mut gone)?
+        compare(.RevenueCenters, was.revenue_centers, is.revenue_centers, mut made, mut gone)?
+        compare(.Entries, was.entries, is.entries, mut made, mut gone)?
+        compare(.CurrencyRates, was.currency_rates, is.currency_rates, mut made, mut gone)?
+        compare(.CodeLinks, was.code_links, is.code_links, mut made, mut gone)?
+        compare(.Links, was.links, is.links, mut made, mut gone)?
+        compare(.Notes, was.notes, is.notes, mut made, mut gone)?
+        compare(.Decisions, was.decisions, is.decisions, mut made, mut gone)?
+        compare(.FocusSessions, was.focus_sessions, is.focus_sessions, mut made, mut gone)?
+        let old: Vec<planner.project.Project> = [was.project.clone()]
+        let new: Vec<planner.project.Project> = [is.project.clone()]
+        compare<planner.project.Project>(.Project, old, new, mut made, mut gone)?
+    } catch { e => fail bad_row(e) }
+    for i in 0..gone.len() { made.push(gone[gone.len() - 1 - i].clone()) }
+    made
+}
+
+/// A project that is shared, as it was before a call.
+pub struct Seen { priv project: str, priv mine: bool, priv was: ProjectData }
+
+/// All shared projects, own and copies. Without any this costs two questions to the index.
+pub fn look_before() -> Vec<Seen> needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    let out: Vec<Seen> = []
+    for s in store.all<planner.share.Share>()? { if store.exists<planner.project.Project>(s.project_sid)? { out.push(Seen { project: s.project_sid.clone(), mine: true, was: load(s.project_sid)? }) } }
+    for c in store.all<planner.share.SharedCopy>()? { if c.project_sid.len() > 0 && store.exists<planner.project.Project>(c.project_sid)? { out.push(Seen { project: c.project_sid.clone(), mine: false, was: load(c.project_sid)? }) } }
+    out
+}
+
+pub fn look_at_mine(project: str) -> Vec<Seen> needs { sql.Db, store.Place } fails { rpcbin.Fault } { [Seen { project: project.clone(), mine: true, was: load(project)? }] }
+
+/// After a call, in its transaction: everything it did to a shared project is written in the log of the owner, or kept
+/// to be sent to the owner. Fails when a copy may not be changed so, and with it the whole call.
+/// `by`, `change_id`: the member whose change it was; "" for a call on this Hero.
+pub fn note_writes(all: Vec<Seen>, by: str, change_id: str) needs { sql.Db, store.Place, std.sys.Clock, std.sys.Random } fails { rpcbin.Fault } {
+    for s in all {
+        if !store.exists<planner.project.Project>(s.project)? {
+            if s.mine { mine_is_gone(s.project, s.was.members)? } else { copy_is_gone(s.project)? }
+            continue
+        }
+        let is = load(s.project)?
+        let writes = differences(s.was, is)?
+        if writes.len() == 0 { continue }
+        if s.mine { log_writes(s.project, writes, s.was.members, is.members, by, change_id)? } else { keep_writes(s.project, writes)? }
+    }
+}
+
+test "only what differs is found, and only that is put over" {
+    let a = "{\"sid\":\"1\",\"title\":\"x\",\"n\":1,\"updated_at\":\"5\"}"
+    let b = "{\"sid\":\"1\",\"title\":\"y\",\"n\":1,\"updated_at\":\"6\"}"
+    assert changed_fields(a, b)? == ["title"]
+    assert merged(a, b, ["title"])? == "{\"sid\":\"1\",\"title\":\"y\",\"n\":1,\"updated_at\":\"5\"}"
+    assert title_in("{\"code\":\"M3\",\"title\":\"Open the shop\"}") == "M3 Open the shop"
+}
+
+test "an address is a person at a Hero" {
+    let hero = "ab".repeat(32)
+    assert is_address("u1@$hero") && !is_address(hero) && !is_address("@$hero") && !is_address("u1@example.org")
+    assert is_at("U1@$hero", hero, "u1") && is_at("u1@$hero", hero, "") && !is_at("u1@$hero", hero, "u2") && !is_at("u1@$hero", "", "u1")
+}

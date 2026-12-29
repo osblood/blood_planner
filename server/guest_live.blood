@@ -1,0 +1,37 @@
+/// What the domain `guest` does: the only methods that other Heroes can call. Each looks itself at who calls. This file
+/// is yours: `oschema` made it once, and never writes it again.
+namespace planner.guest
+
+pub layer GuestApi.Live: GuestApi needs { sql.Db, store.Place, std.sys.Clock, std.sys.Random, rpcbin.Caller, planner.Friends } {
+    /// No transaction is open while our Communicator is asked: see `App` in main.blood.
+    fn invite_put(invite: Invite) -> bool fails { rpcbin.Fault } {
+        let hero = std.text.lower(planner.peer())
+        if hero.len() == 0 { fail store.refused("only another Hero can call this") }
+        let .Some(name) = planner.Friends.name_of(hero, planner.person())? else { fail rpcbin.declared(0, "you are not a contact here", .Some(std.json.encode(NotAccepted { router_key: hero }))) }
+        try { sql.tx_write() { tx => provide { sql.InTx(tx.id()) } { planner.invited(invite, hero, name)? } }? } catch {
+            rpcbin.Fault { status, code, text, data } => fail rpcbin.Fault { status, code, text, data },
+            e => fail store.broken(e),
+        }
+        true
+    }
+    fn invite_withdraw(project_sid: str) -> bool fails { rpcbin.Fault } {
+        let .Some(i) = planner.invitation(std.text.lower(planner.peer()), project_sid)? else { return false }
+        if i.state != .Pending { return false }
+        i.state = .Withdrawn
+        let _ = store.set(i)?
+        true
+    }
+    /// Only a sign: what changed is asked for by us, at the Hero that we know as the owner's.
+    fn project_changed(project_sid: str) -> bool fails { rpcbin.Fault } {
+        let .Some(c) = planner.live_copy(std.text.lower(planner.peer()), project_sid)? else { return false }
+        c.behind_since = .Some(planner.at(planner.now()))
+        c.asked_at = .None
+        let _ = store.set(c)?
+        true
+    }
+    fn invite_decline(project_sid: str) -> bool fails { rpcbin.Fault } { planner.member_leaves(project_sid, .Declined)? }
+    fn project_join(project_sid: str) -> Changes fails { rpcbin.Fault } { planner.member_joins(project_sid)? }
+    fn project_changes(ask: ChangesAsk) -> Changes fails { rpcbin.Fault } { planner.member_asks(ask)? }
+    fn change_put(change: Change) -> ChangeAnswer fails { rpcbin.Fault } { planner.member_changes(change)? }
+    fn project_leave(project_sid: str) -> bool fails { rpcbin.Fault } { planner.member_leaves(project_sid, .Left)? }
+}

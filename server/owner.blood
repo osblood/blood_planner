@@ -1,0 +1,227 @@
+/// The side of the owner: the log of a shared project, what a copy gets of it, and what a member may change.
+namespace planner
+
+/// Writes in the log what a call did, gives each row the next number, and lets the copies know.
+priv fn log_writes(project: str, writes: Vec<Write>, was: Vec<planner.project.Member>, is: Vec<planner.project.Member>, by: str, change_id: str) needs { sql.Db, store.Place, std.sys.Clock } fails { rpcbin.Fault } {
+    let .Some(s) = share_of(project)? else { return () }
+    let time = at(now())
+    for w in writes {
+        s.seq += 1
+        let _ = store.set(planner.share.ShareChange { project_sid: project.clone(), seq: s.seq, change_id: change_id.clone(), by: by.clone(), op: w.op, table: w.table, row_sid: w.sid.clone(), row: w.after.clone(), at: time })?
+    }
+    let _ = store.set(s)?
+    if s.seq > KEEP_CHANGES { for c in changes_of(project)? { if c.seq + KEEP_CHANGES <= s.seq { let _ = store.delete<planner.share.ShareChange>(sid_of(c))? } } }
+    for m in is {
+        if m.address.len() == 0 { continue }
+        let before = was.find({ x => x.sid == m.sid }) ?? m
+        let sid = sid_of(m)
+        if m.state == .Active || (before.state == .Active && m.state != .Active) { if sid != by { tell(hero_in(m.address), .Changed, project, sid)? } }
+        else if before.state == .Invited && m.state == .Removed { forget(hero_in(m.address), .Invite, project)?; tell(hero_in(m.address), .Withdraw, project, sid)? }
+    }
+    for m in was { if takes_part(m) && !is.any({ x => x.sid == m.sid }) { tell(hero_in(m.address), .Changed, project, sid_of(m))? } }
+}
+
+priv fn changes_of(project: str) -> Vec<planner.share.ShareChange> needs { sql.Db, store.Place } fails { rpcbin.Fault } { store.having<planner.share.ShareChange>([store.word_cell("project_sid", project)])? }
+
+/// The owner removed the project: a copy that asks now hears that it is gone.
+priv fn mine_is_gone(project: str, members: Vec<planner.project.Member>) needs { sql.Db, store.Place, std.sys.Clock } fails { rpcbin.Fault } {
+    for m in members { if takes_part(m) {
+        let hero = hero_in(m.address)
+        forget(hero, .Invite, project)?
+        tell(hero, if m.state == .Invited { .Withdraw } else { .Changed }, project, sid_of(m))?
+    } }
+    for c in changes_of(project)? { let _ = store.delete<planner.share.ShareChange>(sid_of(c))? }
+    if share_of(project)? is .Some(s) { let _ = store.delete<planner.share.Share>(sid_of(s))? }
+}
+
+/// The row of the caller in a project that is shared. Who has none hears the same as when there is no such project.
+priv fn member_who_calls(project: str) -> (planner.share.Share, planner.project.Member) needs { sql.Db, store.Place, rpcbin.Caller } fails { rpcbin.Fault } {
+    let .Some(s) = share_of(project)? else { fail not_shared(.Deleted) }
+    for m in in_project<planner.project.Member>(project)? { if is_at(m.address, std.text.lower(peer()), person()) { return (s, m.clone()) } }
+    fail not_shared(.Deleted)
+}
+
+priv fn why_out(m: planner.project.Member) -> planner.share.CopyEnd { if m.state == .Left { .Left } else { .Removed } }
+
+pub fn member_joins(project: str) -> planner.guest.Changes needs { sql.Db, store.Place, std.sys.Clock, std.sys.Random, rpcbin.Caller } fails { rpcbin.Fault } {
+    let (_, m) = member_who_calls(project)?
+    if m.state == .Removed || m.state == .Left { fail not_shared(why_out(m)) }
+    if m.state != .Active {
+        let seen = look_at_mine(project)?
+        m.state = .Active
+        let _ = store.set(m)?
+        note_writes(seen, sid_of(m), "")?
+    }
+    changes_after(share_of(project)? ?? planner.share.Share { project_sid: project.clone() }, m, 0)?
+}
+
+pub fn member_asks(ask: planner.guest.ChangesAsk) -> planner.guest.Changes needs { sql.Db, store.Place, rpcbin.Caller } fails { rpcbin.Fault } {
+    let (s, m) = member_who_calls(ask.project_sid)?
+    if m.state != .Active { fail not_shared(why_out(m)) }
+    changes_after(s, m, ask.have_seq)?
+}
+
+/// The whole project when the copy has nothing, or when the log does not reach back to what it has.
+priv fn changes_after(s: planner.share.Share, m: planner.project.Member, have: u64) -> planner.guest.Changes needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    let owner = owner_row(in_project<planner.project.Member>(s.project_sid)?, s.owner_person)
+    let out = planner.guest.Changes {
+        seq: s.seq, role: m.role, member_sid: sid_of(m),
+        owner_sid: if owner is .Some(o) { sid_of(o) } else { "" }, owner_name: if owner is .Some(o) { o.name.clone() } else { "" },
+    }
+    if have > 0 && have == s.seq { return out }
+    if have > 0 && have < s.seq {
+        let log = [c.clone() for c in changes_of(s.project_sid)? if c.seq > have]
+        if log.len() == s.seq - have {
+            log.sort_by({ a, b => a.seq.cmp(b.seq) })
+            let size: u64 = 0
+            for c in log {
+                size += c.row.len()
+                if size > MOST_BYTES && out.updates.len() > 0 { out.more = true; break }
+                out.updates.push(planner.guest.Update { seq: c.seq, op: c.op, table: c.table, sid: c.row_sid.clone(), row: if c.table == .Members && c.row.len() > 0 { let d = only_row(c.table, c.row)?; without_addresses(mut d); row_text(c.table, d) } else { c.row.clone() } })
+            }
+            return out
+        }
+    }
+    out.whole = true
+    out.data = text_for_others(s.project_sid)?
+    if out.data.len() > MOST_BYTES { fail not_shared(.TooBig) }
+    out
+}
+
+/// How large a project would be on its way to another Hero.
+pub fn size_of(project: str) -> u64 needs { sql.Db, store.Place } fails { rpcbin.Fault } { text_for_others(project)?.len() }
+
+pub fn member_leaves(project: str, state: planner.project.MemberState) -> bool needs { sql.Db, store.Place, std.sys.Clock, std.sys.Random, rpcbin.Caller } fails { rpcbin.Fault } {
+    let (_, m) = member_who_calls(project) catch { rpcbin.Fault { .. } => return false }
+    if !takes_part(m) || (state == .Declined && m.state != .Invited) { return false }
+    let seen = look_at_mine(project)?
+    m.state = state
+    let _ = store.set(m)?
+    note_writes(seen, sid_of(m), "")?
+    true
+}
+
+/// What a role may not change, in the words for the person.
+pub fn refusal(role: planner.project.MemberRole, table: planner.share.ShareTable, owner: str) -> str {
+    if role == .Viewer { return "You can only read this project." }
+    if table == .Members { return "People are managed by $owner." }
+    if table == .Project && role != .Lead { return "Only a lead can change the project's name, purpose or state." }
+    ""
+}
+
+priv fn answer_no(reason: str, gone: bool) -> planner.guest.ChangeAnswer { planner.guest.ChangeAnswer { taken: false, sid: "", gone, reason: reason.clone() } }
+
+/// One change of a member. The same one twice is done once.
+pub fn member_changes(c: planner.guest.Change) -> planner.guest.ChangeAnswer needs { sql.Db, store.Place, std.sys.Clock, std.sys.Random, rpcbin.Caller } fails { rpcbin.Fault } {
+    let (s, m) = member_who_calls(c.project_sid)?
+    if m.state != .Active { fail not_shared(why_out(m)) }
+    if c.change_id.len() < 16 { fail store.refused("change_id: at least 16 signs") }
+    let done = [x.clone() for x in store.having<planner.share.ShareChange>([store.word_cell("change_id", c.change_id)])? if x.project_sid == c.project_sid && x.by == sid_of(m)]
+    for x in done { if x.table == c.table && x.op == c.op { return planner.guest.ChangeAnswer { taken: true, sid: x.row_sid.clone() } } }
+    if done.len() > 0 { return planner.guest.ChangeAnswer { taken: true, sid: c.sid.clone() } }
+    let owner = if owner_row(in_project<planner.project.Member>(c.project_sid)?, s.owner_person) is .Some(o) { o.name.clone() } else { "the owner" }
+    let no = refusal(m.role, c.table, owner)
+    if no.len() > 0 { return answer_no(no, false) }
+    if c.table == .Project && c.op != .Set { return answer_no("Only $owner can do this in a shared project.", false) }
+    let seen = look_at_mine(c.project_sid)?
+    // Only rows of this project can be named.
+    let names = own_names(seen[0].was)
+    let answer: planner.guest.ChangeAnswer = try { take(c, names)? } catch { rpcbin.Fault { code, text, .. } => if code == -32603 { fail rpcbin.Fault { status: 1, code, text } } else { return answer_no("$owner's Planner did not take this: $text", false) } }
+    note_writes(seen, sid_of(m), c.change_id)?
+    answer
+}
+
+priv fn own_rows<T: store.Row>(rows: Vec<T>, mut n: Names) { for x in rows { let _ = n.new.insert("${store.Row.kind<T>()}:${store.Row.sid(x)}", store.Row.sid(x)) } }
+
+/// Every row of a project under its own name.
+priv fn own_names(d: ProjectData) -> Names {
+    let n = strict_names()
+    let _ = n.new.insert("project:${sid_of(d.project)}", sid_of(d.project))
+    own_rows(d.members, mut n)
+    own_rows(d.beneficiaries, mut n)
+    own_rows(d.measures, mut n)
+    own_rows(d.swots, mut n)
+    own_rows(d.milestones, mut n)
+    own_rows(d.requirements, mut n)
+    own_rows(d.deliverables, mut n)
+    own_rows(d.boards, mut n)
+    own_rows(d.cards, mut n)
+    own_rows(d.resources, mut n)
+    own_rows(d.bookings, mut n)
+    own_rows(d.cost_centers, mut n)
+    own_rows(d.revenue_centers, mut n)
+    own_rows(d.entries, mut n)
+    own_rows(d.currency_rates, mut n)
+    own_rows(d.code_links, mut n)
+    own_rows(d.links, mut n)
+    own_rows(d.notes, mut n)
+    own_rows(d.decisions, mut n)
+    own_rows(d.focus_sessions, mut n)
+    n
+}
+
+priv fn take(c: planner.guest.Change, n: Names) -> planner.guest.ChangeAnswer needs { sql.Db, store.Place, std.sys.Clock } fails { rpcbin.Fault } {
+    match c.table {
+        .Project => take_row<planner.project.Project>(c, n)?,
+        .Members => take_row<planner.project.Member>(c, n)?,
+        .Beneficiaries => take_row<planner.project.Beneficiary>(c, n)?,
+        .Measures => take_row<planner.project.Measure>(c, n)?,
+        .Swots => take_row<planner.plan.Swot>(c, n)?,
+        .Milestones => take_row<planner.plan.Milestone>(c, n)?,
+        .Requirements => take_row<planner.plan.Requirement>(c, n)?,
+        .Deliverables => take_row<planner.plan.Deliverable>(c, n)?,
+        .Boards => take_row<planner.board.Board>(c, n)?,
+        .Cards => take_row<planner.board.Card>(c, n)?,
+        .Resources => take_row<planner.resource.Resource>(c, n)?,
+        .Bookings => take_row<planner.resource.Booking>(c, n)?,
+        .CostCenters => take_row<planner.money.CostCenter>(c, n)?,
+        .RevenueCenters => take_row<planner.money.RevenueCenter>(c, n)?,
+        .Entries => take_row<planner.money.Entry>(c, n)?,
+        .CurrencyRates => take_row<planner.money.CurrencyRate>(c, n)?,
+        .CodeLinks => take_row<planner.code.CodeLink>(c, n)?,
+        .Links => take_row<planner.plan.Link>(c, n)?,
+        .Notes => take_row<planner.plan.Note>(c, n)?,
+        .Decisions => take_row<planner.project.Decision>(c, n)?,
+        .FocusSessions => take_row<planner.project.FocusSession>(c, n)?,
+    }
+}
+
+priv fn take_row<T: store.Row + store.Rules + store.Obin + std.Clone + std.Storable + std.Json + Part>(c: planner.guest.Change, n: Names) -> planner.guest.ChangeAnswer needs { sql.Db, store.Place, std.sys.Clock } fails { rpcbin.Fault } {
+    let there: Option<T> = if c.op == .Create { .None } else { store.find<T>(c.sid) catch { rpcbin.Fault { .. } => .None } }
+    if there is .Some(x) && Part.project(x) != c.project_sid { return answer_no("This was deleted by someone else.", true) }
+    if c.op == .Delete {
+        // Somebody was first, or it went with another row: that is what was wanted.
+        if there is .Some(_) { let _ = store.delete<T>(c.sid)? }
+        return planner.guest.ChangeAnswer { taken: true, sid: c.sid.clone() }
+    }
+    let x: T = row_from<T>(c.row) catch { rpcbin.Fault { text, .. } => fail store.refused(text) }
+    Part.rename(mut x, n)
+    if c.op == .Create {
+        Part.move_to(mut x, c.project_sid)
+        let sid = store.sent<T>(with_free_code<T>(x, c.project_sid)?)?
+        return planner.guest.ChangeAnswer { taken: true, sid }
+    }
+    let .Some(old) = there else { return answer_no("This was deleted by someone else.", true) }
+    let fields = [f.clone() for f in c.fields if !is_own(f) && f != "counters"]
+    let y: T = row_from<T>(merged(std.json.encode(old), std.json.encode(x), fields) catch { e => fail bad_row(e) })?
+    planner.guest.ChangeAnswer { taken: true, sid: store.set<T>(y)? }
+}
+
+/// Two members can give the same code to something new; the second gets the next one that is free.
+priv fn with_free_code<T: store.Row + store.Rules + store.Obin + std.Clone + std.Storable + std.Json + Part>(x: T, project: str) -> T needs { sql.Db, store.Place, std.sys.Clock } fails { rpcbin.Fault } {
+    let row = std.json.encode(x)
+    let code = word_in(row, "code")
+    if code.len() == 0 { return x.clone() }
+    let used: Set<str> = Set.new()
+    for y in in_project<T>(project)? { let _ = used.insert(word_in(std.json.encode(y), "code")) }
+    if !used.contains(code) { return x.clone() }
+    let end: u64 = 0
+    while end < code.len() && (code.byte(end) < '0' || code.byte(end) > '9') { end += 1 }
+    let prefix = code[0..end].clone()
+    let p = get_project(project)?
+    let i = p.counters.lookup(prefix) ?? 0
+    while used.contains(code) { i += 1; code = "$prefix$i" }
+    let _ = p.counters.insert(prefix.clone(), i)
+    let _ = store.set(p)?
+    row_from<T>(merged(row, "{\"code\":${std.json.encode(code)}}", ["code"]) catch { e => fail bad_row(e) })?
+}

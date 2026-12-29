@@ -13,8 +13,8 @@ tools: gen ## The programs of the tests, in target/: the checker of a file, and 
 memory: release tools ## How much memory it uses under hero_proc, beside the Rust one
 	@$(MAKE) --no-print-directory -C integration_test memory
 
-contract: ## Copy the contract again from ../hero_planner. Commit it by itself
-	@rsync -a --delete ../hero_planner/services/hero_planner/ services/hero_planner/
+contract: ## Copy the contract again from ../hero_planner, but for guest and peers, which are ours. Commit it by itself
+	@rsync -a --delete --exclude=/oschemas/guest --exclude=/oschemas/peers ../hero_planner/services/hero_planner/ services/hero_planner/
 	@git status --short services
 
 ##@ The planner in a window (desktop/)

@@ -1,0 +1,58 @@
+# hero_planner.guest — what two planners give each other. A sid is always one of the owner's Hero.
+# A row is the JSON it has in project_export: a stored type can stand only in its own domain. Members come without
+# person, address, pubkey and invite_sid.
+
+# "Take part in my project"
+Invite = {
+  project_sid:  str
+  member_sid:   str                 # the row of the invited person
+  person:       str                 # user_key it is for; ""=whoever owns that Hero
+  project_name: str
+  owner_name:   str
+  role:         project:MemberRole
+}
+
+ChangesAsk = {
+  project_sid: str
+  have_seq:    u64                  # the last one the copy has; 0=none, so all of it
+}
+
+# One row of the owner's log
+Update = {
+  seq:   u64
+  op:    share:ShareOp
+  table: share:ShareTable
+  sid:   str
+  row:   str                        # JSON, as it is after it; ""=deleted
+}
+
+# What a copy needs to be in step
+Changes = {
+  seq:        u64                   # of the project now
+  role:       project:MemberRole    # of the caller
+  member_sid: str                   # the row of the caller
+  owner_sid:  str                   # the row of the owner
+  owner_name: str
+  whole:      bool                  # data is all of the project; else updates, in order
+  more:       bool                  # updates stop early: ask again
+  data:       str                   # JSON as project_export gives it; ""=not whole
+  updates:    [Update]
+}
+
+# One row that a member changed in their copy
+Change = {
+  project_sid: str
+  change_id:   str                  # 32 hex, random; the same one twice is done once
+  op:          share:ShareOp
+  table:       share:ShareTable
+  sid:         str                  # ""=create
+  fields:      [str]                # set: only these fields of the row count
+  row:         str                  # JSON; ""=delete
+}
+
+ChangeAnswer = {
+  taken:  bool
+  gone:   bool                      # not taken: the row is not there any more
+  reason: str                       # not taken: why, for the person; ""=taken
+  sid:    str                       # of the row; a create learns it here
+}

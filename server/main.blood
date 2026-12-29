@@ -15,28 +15,73 @@ priv const OWN: str = "
 /// `COMMIT` is in `stamp.blood`, which `make` writes.
 priv fn about(carried: rpcbin.Carried) -> command_line.About { command_line.About { name: NAME, version: VERSION, line: ABOUT, commit: COMMIT, own: OWN, carried: carried.clone() } }
 
+/// `<domain>/<method>`, whatever name the service runs under.
+priv fn short(full: str) -> str { let parts = full.split("/"); if parts.len() == 3 { "${parts[1]}/${parts[2]}" } else { "" } }
+
+/// Whether a call may keep a transaction open. Not while it waits for another service: nobody could write until then.
+priv fn in_transaction(m: rpcbin.Method) -> bool {
+    if m.reads { return false }
+    match short(m.full) { "report/report_build" | "share/share_invite" | "share/share_join" | "guest/invite_put" => false, _ => true }
+}
+
+/// Rows of sharing: only the methods of `share` and `guest` write them.
+priv const CLOSED: [str; 8] = ["invitation_in", "telling", "share", "share_change", "shared_copy", "share_held", "pending_change", "share_refusal"]
+
+/// Who may call. Another Hero only gets to the domain `guest`, which looks itself at who it is; so a new domain is
+/// closed for others by itself. An admin of this Hero may call from anywhere.
+priv fn may_call(full: str, who: rpcbin.SessionInfo) fails { rpcbin.Fault } {
+    let name = short(full)
+    if name.starts_with("guest/") { return () }
+    if !who.box && !who.admin && who.router_key is .Some(_) { fail forbidden("$full is only for this Hero") }
+    for t in CLOSED { if name == "share/${t}_set" || name == "share/${t}_delete" || name == "peers/${t}_set" || name == "peers/${t}_delete" { fail forbidden("$full: share rows are written by Planner itself") } }
+}
+
+test "another Hero only gets to the domain guest" {
+    let session = rpcbin.Bin { bytes: [] }
+    let other = rpcbin.SessionInfo { rpc_session: session.clone(), router_key: .Some("ab"), user_key: .Some("ab"), ends_at: at(0) }
+    let hero = rpcbin.SessionInfo { rpc_session: session, box: true, ends_at: at(0) }
+    let shut: u64 = 0
+    for m in rpc_methods(NAME) {
+        assert (try { may_call(m.full, other)?; true } catch { rpcbin.Fault { .. } => false }) == short(m.full).starts_with("guest/")
+        if (try { may_call(m.full, hero)?; false } catch { rpcbin.Fault { .. } => true }) { shut += 1 }
+    }
+    assert shut == 2 * CLOSED.len()
+}
+
 /// What runs for each call. A call that writes is one transaction: all of it, or nothing.
-priv layer App(methods: Vec<rpcbin.Method>): rpcbin.Handler needs { sql.Db, store.Place, std.sys.Clock } {
+priv layer App(methods: Vec<rpcbin.Method>): rpcbin.Handler needs { sql.Db, store.Place, std.sys.Clock, std.sys.Random, std.sys.Fs, std.sys.Net, std.sys.Stdio, std.tasks.Tasks, Router, Home } {
     fn run(index: u64, who: rpcbin.SessionInfo, params: Vec<u8>) -> Vec<u8> fails { rpcbin.Fault, rpcbin.Malformed } {
-        if methods[index].reads { return answer(index, who, params)? }
-        try { sql.tx_write() { tx => provide { sql.InTx(tx.id()) } { answer(index, who, params)? } }? } catch {
+        may_call(methods[index].full, who)?
+        if !in_transaction(methods[index]) { return answer(index, who, params)? }
+        // `guest` writes its log itself, since it knows whose change it is; the to-do lists are of no project.
+        let name = short(methods[index].full)
+        let watched = !name.starts_with("guest/") && !name.starts_with("todo/")
+        try { sql.tx_write() { tx => provide { sql.InTx(tx.id()) } {
+            let seen = if watched { look_before()? } else { [] }
+            let out = answer(index, who, params)?
+            note_writes(seen, "", "")?
+            out
+        } }? } catch {
             rpcbin.Fault { status, code, text, data } => fail rpcbin.Fault { status, code, text, data },
             rpcbin.Malformed { what } => fail rpcbin.Malformed { what },
             e => fail store.broken(e),
         }
     }
-    fn follow(index: u64, who: rpcbin.SessionInfo, query: rpcbin.Query) -> rpcbin.Follow fails { rpcbin.Fault, rpcbin.Malformed } { rpcbin.no_stream()? }
+    fn follow(index: u64, who: rpcbin.SessionInfo, query: rpcbin.Query) -> rpcbin.Follow fails { rpcbin.Fault, rpcbin.Malformed } {
+        may_call(methods[index].full, who)?
+        rpcbin.no_stream()?
+    }
 }
 
 /// Every domain with the layer that does its work: `Rows.Stored` is made by `oschema`, `Api.Live` is yours.
-priv fn answer(index: u64, who: rpcbin.SessionInfo, params: Vec<u8>) -> Vec<u8> needs { sql.Db, store.Place, std.sys.Clock } fails { rpcbin.Fault, rpcbin.Malformed } {
-    provide { rpcbin.Caller.Is(who) } {
+priv fn answer(index: u64, who: rpcbin.SessionInfo, params: Vec<u8>) -> Vec<u8> needs { sql.Db, store.Place, std.sys.Clock, std.sys.Random, std.sys.Fs, std.sys.Net, std.sys.Stdio, std.tasks.Tasks, Router, Home } fails { rpcbin.Fault, rpcbin.Malformed } {
+    provide { rpcbin.Caller.Is(who), Friends.Asked } {
         provide {
             planner.board.BoardRows.Stored, planner.code.CodeRows.Stored, planner.money.MoneyRows.Stored, planner.plan.PlanRows.Stored,
-            planner.project.ProjectRows.Stored, planner.resource.ResourceRows.Stored, planner.share.ShareRows.Stored, planner.todo.TodoRows.Stored,
+            planner.project.ProjectRows.Stored, planner.resource.ResourceRows.Stored, planner.share.ShareRows.Stored, planner.peers.PeersRows.Stored, planner.todo.TodoRows.Stored,
             planner.board.BoardApi.Live, planner.code.CodeApi.Live, planner.money.MoneyApi.Live, planner.plan.PlanApi.Live,
             planner.project.ProjectApi.Live, planner.report.ReportApi.Live, planner.share.ShareApi.Live, planner.system.SystemApi.Live,
-            planner.todo.TodoApi.Live, planner.track.TrackApi.Live, planner.work.WorkApi.Live,
+            planner.todo.TodoApi.Live, planner.track.TrackApi.Live, planner.work.WorkApi.Live, planner.guest.GuestApi.Live,
         } { rpc_dispatch(index, who, params)? }
     }
 }
@@ -50,26 +95,29 @@ priv fn open_all() needs { sql.Db, store.Place, std.sys.Clock, std.sys.Stdio } f
     planner.project.open_rows()?
     planner.resource.open_rows()?
     planner.share.open_rows()?
+    planner.peers.open_rows()?
     planner.todo.open_rows()?
 }
 
 priv fn serve(server: rpcbin.Server, watch: std.sys.SignalWatcher) -> u8
-    needs { sql.Db, store.Place, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.sys.Signals, std.tasks.Tasks }
+    needs { sql.Db, store.Place, Router, Home, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.Signals, std.tasks.Tasks }
 {
     let bus = rpcbin.Bus.new()
     defer rpcbin.Bus.close(move bus)
     provide { App(server.methods) } { rpcbin.serve_until_told(server, bus, watch) }
 }
 
-/// The server, with the task that brings its rows to the disk.
+/// The server, with the tasks that bring its rows to the disk, and to other Heroes.
 priv fn run(server: rpcbin.Server) -> u8
-    needs { sql.Db, sql.sqlite.Sqlite, store.Place, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.sys.Signals, std.tasks.Tasks }
+    needs { sql.Db, sql.sqlite.Sqlite, store.Place, Router, Home, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.Signals, std.tasks.Tasks }
     fails { std.sys.IoError }
 {
     let watch = rpcbin.stop_signals()?
     let code: u8 = scope {
         let disk = fork { store.keep_on_disk() }
+        let sharing = fork { keep_sharing() }
         let code = serve(server, watch)
+        std.tasks.Task.cancel(move sharing)
         std.tasks.Task.cancel(move disk)
         code
     }
@@ -79,11 +127,11 @@ priv fn run(server: rpcbin.Server) -> u8
 
 /// `--server`: opens the rows and serves until it is told to stop.
 priv fn serve_as(name: str, file: str, about: command_line.About) -> u8
-    needs { std.sys.Env, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.sys.Signals, std.tasks.Tasks }
+    needs { std.sys.Env, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.Signals, std.tasks.Tasks }
 {
     let server = rpcbin.Server { path: rpcbin.socket_of(name), router: rpcbin.router(), service: name.clone(), version: VERSION, commit: about.commit_bytes(), methods: rpc_methods(name), carried: about.carried.clone() }
     try {
-        provide { sql.sqlite.Open(file, readers: 4), store.Place.Is(CONTRACT, 0) } {
+        provide { sql.sqlite.Open(file, readers: 4), store.Place.Is(CONTRACT, 0), Router.At(rpcbin.router()), Home.At(data_folder()) } {
             store.make_tables()?
             open_all()?
             run(server)?
@@ -95,9 +143,12 @@ priv fn serve_as(name: str, file: str, about: command_line.About) -> u8
     }
 }
 
+/// The folder of the data. Another service than the usual one, in a test, builds its reports there too.
+priv fn data_folder() -> str needs { std.sys.Env } { "${std.sys.Env.var("PATH_VAR") ?? "${std.sys.Env.var("HOME") ?? ""}/hero/var"}/$NAME" }
+
 /// The usual database. Its folder is made when it is not there.
 priv fn usual_file() -> str needs { std.sys.Env, std.sys.Fs } {
-    let folder = "${std.sys.Env.var("PATH_VAR") ?? "${std.sys.Env.var("HOME") ?? ""}/hero/var"}/$NAME"
+    let folder = data_folder()
     std.sys.Fs.make_dir_all(folder) ?? ()
     "$folder/$NAME.sqlite"
 }

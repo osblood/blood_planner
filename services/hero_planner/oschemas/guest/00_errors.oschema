@@ -1,0 +1,11 @@
+# hero_planner.guest — errors
+
+# Not a contact with trust=allowed in the Communicator of this Hero
+NotAccepted = {
+  router_key: str  # who asked, as the router proved it
+}
+
+# The caller takes no part in this project. A stranger gets why=deleted, as for a project that does not exist.
+NotShared = {
+  why: share:CopyEnd  # removed, left, deleted or too_big
+}

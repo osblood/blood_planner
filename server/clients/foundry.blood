@@ -1,0 +1,235 @@
+/// Hero Foundry: only what the planner calls. Taken from what `oschema` makes of its schemas; the id of a method has
+/// the whole shape of its params and its result in it, so take a changed one over whole.
+namespace planner.foundry
+
+/// hero_foundry.server — in-memory repository fleet, storage, sync/signing identity types
+@derive(rpcbin.Wire)
+pub struct RepositoryInfo {
+    pub name: str = "",
+    /// db.foundry path
+    pub path: str,
+    pub read_write: bool = false,
+    /// s
+    pub last_accessed_secs: u64 = 0,
+    /// owner's foundry fingerprint when joined; ""=my own repo
+    pub shared_from: str = "",
+    /// label of who shared it, as the join gave it; ""=unknown or own
+    pub shared_by: str = "",
+    /// unix s of the trunk head; 0=no commit yet; absent from an older server
+    pub last_change_unix: std.Option<u64> = .None,
+    /// this node's default repo (default); the navigator hides it from My files; absent=false
+    pub is_default: std.Option<bool> = .None,
+    /// made by a service on this node (hero_planner, hero_communicator), not by a person; the navigator hides it from My files; absent=false
+    pub is_system: std.Option<bool> = .None,
+}
+
+@derive(rpcbin.Api)
+@rpcbin.Api(domain: "server")
+pub shareable service Server {
+    @rpcbin.Op(errors: "error -32002 #0{\"error\"?:#1{\"message\":str,},}\nerror -32001 #0{\"error\"?:#1{\"message\":str,},}\nerror -32000 #0{\"error\"?:#1{\"message\":str,},}\n", reads: true)
+    fn server_list_repositories() -> std.Vec<RepositoryInfo> fails { rpcbin.Fault }
+}
+
+/// binary=content absent
+@derive(rpcbin.Wire, std.Copy, std.Eq, std.Show)
+pub enum FileEncoding {
+    @rpcbin.Wire(word: "utf-8") Utf8,
+    Binary,
+}
+
+/// hero_foundry.repo — file listing and reading
+@derive(rpcbin.Wire)
+pub struct FileEntry {
+    pub name: str = "",
+    /// rel: repo root
+    pub path: str,
+    pub is_dir: bool = false,
+    /// bytes; 0=dir
+    pub size: u64 = 0,
+    /// ""=dir
+    pub hash: str = "",
+    /// unix mode; 0=untracked
+    pub permissions: u32 = 0,
+    /// unix s from core's file time; absent for a folder or an older server
+    pub modified: std.Option<u64> = .None,
+}
+
+@derive(rpcbin.Wire)
+pub struct ListFilesInput {
+    /// repository name (required)
+    pub repo_name: str = "",
+    pub branch: str = "",
+    /// ""=root
+    pub directory: str = "",
+}
+
+@derive(rpcbin.Wire)
+pub struct FileContent {
+    pub path: str,
+    /// ?=binary
+    pub content: std.Option<str> = .None,
+    /// bytes
+    pub size: u64 = 0,
+    pub encoding: FileEncoding,
+}
+
+@derive(rpcbin.Wire)
+pub struct ReadFileInput {
+    /// repository name (required)
+    pub repo_name: str = "",
+    pub branch: str = "",
+    /// rel: repo root
+    pub path: str,
+}
+
+/// hero_foundry.repo — commit history
+@derive(rpcbin.Wire)
+pub struct CommitSummary {
+    pub hash: str = "",
+    /// ISO-ish string (not epoch)
+    pub timestamp: str = "",
+    pub author: str = "",
+    pub message: str = "",
+}
+
+@derive(rpcbin.Wire)
+pub struct ListCommitsInput {
+    /// repository name (required)
+    pub repo_name: str = "",
+    pub branch: str = "",
+    /// max results
+    pub limit: u32 = 0,
+}
+
+@derive(rpcbin.Api)
+@rpcbin.Api(domain: "repo")
+pub shareable service Repo {
+    @rpcbin.Op(errors: "error -32002 #0{\"error\"?:#1{\"message\":str,},}\nerror -32001 #0{\"error\"?:#1{\"message\":str,},}\nerror -32000 #0{\"error\"?:#1{\"message\":str,},}\n", reads: true)
+    fn repo_list_files(req: ListFilesInput) -> std.Vec<FileEntry> fails { rpcbin.Fault }
+    @rpcbin.Op(errors: "error -32002 #0{\"error\"?:#1{\"message\":str,},}\nerror -32001 #0{\"error\"?:#1{\"message\":str,},}\nerror -32000 #0{\"error\"?:#1{\"message\":str,},}\n", reads: true)
+    fn repo_read_file(req: ReadFileInput) -> FileContent fails { rpcbin.Fault }
+    @rpcbin.Op(errors: "error -32002 #0{\"error\"?:#1{\"message\":str,},}\nerror -32001 #0{\"error\"?:#1{\"message\":str,},}\nerror -32000 #0{\"error\"?:#1{\"message\":str,},}\n", reads: true)
+    fn repo_list_commits(req: ListCommitsInput) -> std.Vec<CommitSummary> fails { rpcbin.Fault }
+}
+
+/// hero_foundry.issues — projects (issue spaces) and their issues, milestones,
+/// boards and labels.
+/// A project keeps its data in a foundry repository of its own choosing, under
+/// `_meta/projects/<slug>/` on the project's branch, as OSIS rows:
+/// _meta/projects/<slug>/project/<sid>.otoml      the project itself (one row)
+/// _meta/projects/<slug>/issue/<sid>.otoml
+/// _meta/projects/<slug>/issue_comment/<sid>.otoml
+/// _meta/projects/<slug>/milestone/<sid>.otoml
+/// _meta/projects/<slug>/board/<sid>.otoml
+/// _meta/projects/<slug>/label/<sid>.otoml
+/// One foundry can hold many projects, or a project can have a foundry to
+/// itself. Projects are found by scanning the foundries for
+/// `_meta/projects/*/project/`, so a synced foundry brings its projects along.
+@derive(rpcbin.Wire, std.Copy, std.Eq, std.Show)
+pub enum IssueStatus {
+    Open,
+    InProgress,
+    Closed,
+}
+
+@derive(rpcbin.Wire, std.Copy, std.Eq, std.Show)
+pub enum Priority {
+    Critical,
+    Major,
+    Minor,
+    Low,
+}
+
+@derive(rpcbin.Wire, std.Copy, std.Eq, std.Show)
+pub enum Scheduling {
+    Now,
+    Next,
+    Later,
+}
+
+@derive(rpcbin.Wire, std.Copy, std.Eq, std.Show)
+pub enum IssueType {
+    Story,
+    Bug,
+    Changerequest,
+    Question,
+    Feature,
+    Requirement,
+    Task,
+    Epic,
+    Docs,
+}
+
+@derive(rpcbin.Wire, std.Copy, std.Eq, std.Show)
+pub enum ContainerState {
+    Open,
+    Closed,
+}
+
+@derive(rpcbin.Wire)
+pub struct Project {
+    /// "<foundry>/<slug>": the handle every other call takes
+    pub id: str,
+    /// folder under _meta/projects/
+    pub slug: str = "",
+    pub name: str = "",
+    pub description: str = "",
+    /// the repository holding the project's data
+    pub foundry: str = "",
+    pub branch: str = "",
+    pub state: ContainerState,
+    pub created_at: rpcbin.Time,
+}
+
+@derive(rpcbin.Wire)
+pub struct Issue {
+    pub sid: str,
+    /// per-project sequential (#1, #2, ...)
+    pub number: u32 = 0,
+    pub title: str = "",
+    pub body: str = "",
+    pub status: IssueStatus,
+    pub priority: std.Option<Priority> = .None,
+    pub scheduling: std.Option<Scheduling> = .None,
+    pub issue_type: std.Option<IssueType> = .None,
+    pub labels: std.Vec<str> = [],
+    /// ""=none
+    pub milestone_sid: str = "",
+    /// ""=none
+    pub board_sid: str = "",
+    /// ""=none
+    pub board_column: str = "",
+    pub assignees: std.Vec<str> = [],
+    pub author: str = "",
+    /// deadline
+    pub due_date: std.Option<rpcbin.Time> = .None,
+    pub created_at: rpcbin.Time,
+    pub updated_at: rpcbin.Time,
+    pub closed_at: std.Option<rpcbin.Time> = .None,
+}
+
+@derive(rpcbin.Wire)
+pub struct IssueFilter {
+    pub project: str = "",
+    /// ?=any
+    pub status: std.Option<IssueStatus> = .None,
+    pub priority: std.Option<Priority> = .None,
+    pub scheduling: std.Option<Scheduling> = .None,
+    pub issue_type: std.Option<IssueType> = .None,
+    pub label: std.Option<str> = .None,
+    pub milestone_sid: std.Option<str> = .None,
+    pub board_sid: std.Option<str> = .None,
+    /// case-insensitive match on title and body
+    pub query: std.Option<str> = .None,
+    /// only issues with a deadline before this instant
+    pub due_before: std.Option<rpcbin.Time> = .None,
+}
+
+@derive(rpcbin.Api)
+@rpcbin.Api(domain: "issues")
+pub shareable service Issues {
+    @rpcbin.Op(errors: "error -32002 #0{\"error\"?:#1{\"message\":str,},}\nerror -32001 #0{\"error\"?:#1{\"message\":str,},}\nerror -32000 #0{\"error\"?:#1{\"message\":str,},}\n", reads: true)
+    fn project_list() -> std.Vec<Project> fails { rpcbin.Fault }
+    @rpcbin.Op(errors: "error -32002 #0{\"error\"?:#1{\"message\":str,},}\nerror -32001 #0{\"error\"?:#1{\"message\":str,},}\nerror -32000 #0{\"error\"?:#1{\"message\":str,},}\n", reads: true)
+    fn issue_list(req: IssueFilter) -> std.Vec<Issue> fails { rpcbin.Fault }
+}
