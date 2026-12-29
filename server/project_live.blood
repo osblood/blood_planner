@@ -40,6 +40,32 @@ pub layer ProjectApi.Live: ProjectApi needs { sql.Db, store.Place, std.sys.Clock
         if store.is_blank(name) { name = planner.free_name(if store.is_blank(d.project.name) { "Imported project" } else { d.project.name.clone() })? }
         planner.write_copy(d, name, false)?
     }
+    fn project_export_flow(project_sid: str) -> str fails { rpcbin.Fault } {
+        let d = planner.load(project_sid)?
+        let raw = std.json.encode(d)
+        let pretty = std.json.format_pretty(raw) catch { std.json.Bad { .. } => raw }
+        let fence = safe_fence(pretty)
+        let counts_parts: Vec<str> = []
+        for (k, n) in d.counts() { if n > 0 { counts_parts.push("$k=$n") } }
+        let summary = if counts_parts.len() > 0 { std.text.join(counts_parts, ", ") } else { "empty" }
+        let slug = flow_slug(d.project.name)
+        let title = std.json.encode(d.project.name)
+        let out = std.bytes.Bytes.new()
+        out.push_str("# Rebuilds project ${d.project.name} in hero_planner. Written by hero_planner with project_export_flow.\n")
+        out.push_str("# Contents: $summary\n")
+        out.push_str("flow $slug $title\nfolder hero_planner\non_failure fail_fast\nlimits parallel 1\n\n")
+        out.push_str("# Optional new name; empty keeps the exported name\ninput name: string = \"\"\n\n")
+        out.push_str("snapshot = ${fence}json\n$pretty\n$fence\n\n")
+        out.push_str("project = hero_planner.project.project_import(req={json=snapshot, name=name})\n\noutput project\n")
+        out.to_str() ?? ""
+    }
+    fn project_import_flow(req: FlowImportReq) -> Project fails { rpcbin.Fault } {
+        let json = extract_flow_json(req.hflow)?
+        let d = planner.read_export(json)?
+        let name = std.text.trim(req.name)
+        if store.is_blank(name) { name = planner.free_name(if store.is_blank(d.project.name) { "Imported project" } else { d.project.name.clone() })? }
+        planner.write_copy(d, name, false)?
+    }
     fn project_code_next(req: CodeNextReq) -> str fails { rpcbin.Fault } {
         let prefix = std.text.upper(std.text.trim(req.prefix))
         if prefix.len() == 0 { prefix = letter_of(req.kind) }
@@ -117,6 +143,51 @@ priv fn decide(d: Decision) -> Decision needs { sql.Db, store.Place, std.sys.Clo
     let out = d.clone()
     out.sid = .Some(store.set(d)?)
     out
+}
+
+priv fn flow_slug(name: str) -> str {
+    let low = std.text.lower(name)
+    let out = std.bytes.Bytes.new()
+    for i in 0..low.len() {
+        let c = low.byte(i)
+        if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9' && out.len() > 0) { out.push_byte(c) } else if out.len() > 0 && !(out.to_str() ?? "").ends_with("_") { out.push_byte('_') }
+    }
+    let s = out.to_str() ?? ""
+    while s.ends_with("_") { s = s[0..s.len() - 1].clone() }
+    if s.len() == 0 { "planner_project" } else { s }
+}
+
+priv fn safe_fence(text: str) -> str {
+    let f = "```"
+    while text.contains(f) { f.push("`") }
+    f
+}
+
+priv fn extract_flow_json(hflow: str) -> str fails { rpcbin.Fault } {
+    let lines = hflow.split("\n")
+    let has_flow = false
+    let fence = ""
+    let body: Vec<str> = []
+    let in_block = false
+    for raw in lines {
+        let line = if raw.ends_with("\r") { raw[0..raw.len() - 1].clone() } else { raw.clone() }
+        if !in_block {
+            if line.starts_with("flow ") { has_flow = true }
+            if line.starts_with("snapshot = ") {
+                let rest = std.text.trim(line[11..line.len()])
+                if rest.starts_with("```") && rest.ends_with("json") {
+                    fence = rest[0..rest.len() - 4].clone()
+                    in_block = true
+                }
+            }
+        } else if line == fence {
+            if !has_flow { fail store.refused("hflow: missing flow header") }
+            return std.text.join(body, "\n")
+        } else {
+            body.push(line)
+        }
+    }
+    fail store.refused("hflow: missing fenced snapshot json block")
 }
 
 priv fn session(sid: str) -> FocusSession needs { sql.Db, store.Place } fails { rpcbin.Fault } {

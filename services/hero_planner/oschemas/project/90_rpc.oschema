@@ -67,6 +67,11 @@ ImportReq = {
   name: str   # ""=keep the exported name
 }
 
+FlowImportReq = {
+  hflow: str  # from project_export_flow
+  name:  str  # ""=keep the exported name
+}
+
 service ProjectService {
   version:     "0.2.0"
   description: "Projects, their people, purpose, focus and decisions; codes, export and import."
@@ -77,6 +82,8 @@ service ProjectService {
   project_clone(req: ProjectCloneReq)    -> Project  # duplicates a project and its items (or structure only when structure_only=true)
   project_export(project_sid: str)       -> str      @readonly # serializes the entire project and all its rows as a JSON snapshot
   project_import(req: ImportReq)         -> Project  # creates a new project from a project_export JSON snapshot
+  project_export_flow(project_sid: str)  -> str      @readonly # serializes the project as a self-contained .hflow flow calling project_import
+  project_import_flow(req: FlowImportReq) -> Project # imports a project from a project_export_flow .hflow document
   project_code_next(req: CodeNextReq)    -> str      # M3, R14, D2, C88, T4; never reused
 
   purpose_review(req: PurposeReviewReq)  -> Decision # marks purpose as reviewed by the given members and logs a decision

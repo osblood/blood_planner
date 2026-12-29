@@ -88,3 +88,27 @@ test "a row that cannot be read does not keep the others out of the index" {
         assert store.holders("todo", "todo_list", [store.word_cell("name", "test_ bad")])?.len() == 0
     }
 }
+
+test "project_export_flow and project_import_flow round-trip a project losslessly" {
+    provide { std.sys.Clock.Live, std.sys.Stdio.Capture, sql.sqlite.Memory, store.Place.Is(CONTRACT, 0), rpcbin.Caller.Is(rpcbin.SessionInfo { rpc_session: rpcbin.Bin { bytes: [] }, box: true, ends_at: at(0) }), planner.project.ProjectApi.Live } {
+        store.make_tables()?
+        let p = planner.project.ProjectApi.project_create(planner.project.ProjectCreateReq {
+            name: "Alpha Plan", description: "Step 1 HFlow test", currency: "EUR",
+            lead: planner.project.MemberSpec { name: "Ada", about: "Lead", email: "ada@example.invalid", pubkey: "" },
+            from_template: "",
+        })?
+        let psid = planner.sid_of(p)
+        let _ = store.set(planner.plan.Milestone { project_sid: psid.clone(), code: "M1", title: "Ship HFlow", state: .Planned })?
+        let flow = planner.project.ProjectApi.project_export_flow(psid)?
+        assert flow.contains("flow alpha_plan \"Alpha Plan\"")
+        assert flow.contains("folder hero_planner")
+        assert flow.contains("hero_planner.project.project_import(req={json=snapshot, name=name})")
+        assert flow.contains("milestones=1")
+        let imported = planner.project.ProjectApi.project_import_flow(planner.project.FlowImportReq { hflow: flow, name: "Alpha Plan Copy" })?
+        assert imported.name == "Alpha Plan Copy" && imported.description == "Step 1 HFlow test"
+        let d = planner.load(planner.sid_of(imported))?
+        assert d.members.len() == 1 && d.milestones.len() == 1 && d.milestones[0].title == "Ship HFlow" && d.boards.len() == 1
+        let bad = try { let _ = planner.project.ProjectApi.project_import_flow(planner.project.FlowImportReq { hflow: "not a flow", name: "" })?; false } catch { rpcbin.Fault { .. } => true }
+        assert bad
+    }
+}
