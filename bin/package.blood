@@ -1,0 +1,8 @@
+/// The `blood_planner` executables (`planner.main` and `planner.check.main`): a root package over `planner`.
+Package {
+    name: "planner_bin"
+    entry: "planner.main"
+    deps: [
+        Dep { name: "planner", allow_ffi: true, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }
+    ]
+}
