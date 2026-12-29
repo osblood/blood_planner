@@ -1,0 +1,335 @@
+/// What the window shows and what can happen in it. Every row in here is a copy of one in the service.
+namespace planner_app
+
+@derive(Copy, Eq) pub enum Page { Home, Projects, Todos, Project }
+
+@derive(Copy, Eq) pub enum Tab { Overview, Board, Plan, Swot, People, Money }
+
+/// What the editor at the right can be open for.
+@derive(Copy, Eq) pub enum Kind { Project, Card, Milestone, Deliverable, Requirement, Member, Entry, Center, Todo, Swot }
+
+/// The lists of the editor that only a SWOT item has.
+@derive(Copy, Eq) pub enum Slot { Side, Impact, Likelihood, Stage }
+
+pub enum Msg {
+    Go { page: Page }
+    OpenProject { sid: str }
+    Show { tab: Tab }
+    Tabbed { nav: hero.Navigation }
+    Reload
+    /// To an item of any project: what a signal or a line of my work points at.
+    Jump { project: str, kind: Option<Kind>, sid: str }
+    Shade
+    Demo
+    Search { text: str }
+    // The editor. `at`: the column of a new card, or the milestone of a new requirement or deliverable.
+    New { kind: Kind, at: str }
+    Edit { kind: Kind, sid: str }
+    Close
+    Save
+    AskDelete
+    KeepIt
+    Delete
+    Title { text: str }
+    Notes { change: ui.FieldChange }
+    Extra { text: str }
+    Amount { text: str }
+    Choice { event: hero.PickerEvent }
+    Owner { event: hero.PickerEvent }
+    Pick { slot: Slot, event: hero.PickerEvent }
+    /// Links what is in the editor with this, or takes that link away.
+    Link { item: planner.project.ItemRef }
+    Find { text: str }
+    /// Search for something to link this with, at once.
+    Attach { item: planner.project.ItemRef }
+    Dated
+    Due { event: hero.DateEvent }
+    Step { index: u64 }
+    StepText { text: str }
+    StepAdd
+    StepDrop { index: u64 }
+    Flag
+    // To-dos
+    Quick { text: str }
+    QuickAdd
+    Tick { sid: str }
+    ShowDone
+    Undo
+    Forget { turn: u64 }
+    // The board
+    PickBoard { nav: hero.Navigation }
+    Drag { sid: str, event: ui.DragEvent }
+    Shift { sid: str, by: i64 }
+    Lanes { first: u64 }
+    // Everywhere
+    Palette
+    Command { event: hero.PickerEvent }
+    Chart { event: hero.ChartEvent }
+    Dismiss { key: str }
+}
+
+/// One project in the lists, with what the service worked out about it.
+pub struct Summary { pub project: planner.project.Project, pub over: Option<planner.track.Overview> = .None }
+
+/// The project that is open: all its rows, and what follows from them.
+pub struct Open {
+    pub d: planner.ProjectData
+    pub over: planner.track.Overview
+    pub items: Vec<planner.track.ItemStatus>
+    pub load: Vec<planner.track.Load>
+    pub months: Vec<planner.track.MonthPoint>
+}
+
+/// The other end of a link. `link` is empty until it is saved.
+pub struct Linked { pub link: str = "", pub item: planner.project.ItemRef, pub label: str }
+
+/// The editor. One form for everything: what a kind does not have is not shown.
+pub struct Form {
+    pub kind: Kind
+    /// Empty: it is new.
+    pub sid: str = ""
+    pub at: str = ""
+    pub title: str = ""
+    pub notes: hero.TextAreaState
+    /// Email of a member, purpose of a project.
+    pub extra: str = ""
+    pub amount: str = ""
+    pub choice: hero.PickerState
+    pub owner: hero.PickerState
+    pub dated: bool = false
+    pub due: hero.DatePickerState
+    pub steps: Vec<planner.project.CheckItem> = []
+    pub step: str = ""
+    pub flag: bool = false
+    pub side: hero.PickerState = hero.PickerState.new([])
+    pub impact: hero.PickerState = hero.PickerState.new([])
+    pub likelihood: hero.PickerState = hero.PickerState.new([])
+    pub stage: hero.PickerState = hero.PickerState.new([])
+    /// What it is linked with, and what is typed to find more.
+    pub links: Vec<Linked> = []
+    pub find: str = ""
+    /// The links that were there when the editor opened.
+    pub had: Vec<str> = []
+    pub error: str = ""
+    pub deleting: bool = false
+}
+
+/// A card that is being dragged, and where it is now.
+pub struct Held { pub sid: str, pub x: f32, pub y: f32, pub w: f32, pub lane: u64 }
+
+pub struct State {
+    pub theme: hero.theme.Theme
+    /// The service that is asked, and the session in which.
+    pub service: str
+    pub socket: str = ""
+    /// Who gives the sessions.
+    pub router: rpcbin.Peer = rpcbin.Peer { service: "", path: "", session: [] }
+    pub session: Vec<u8> = []
+    pub session_ends: i64 = 0
+    /// Why the service cannot be used. Empty: it can.
+    pub offline: str = ""
+    pub now: i64 = 0
+    pub page: Page = .Home
+    pub tab: Tab = .Overview
+    pub projects: Vec<Summary> = []
+    pub mine: Vec<planner.work.MyItem> = []
+    pub todos: Vec<planner.todo.Todo> = []
+    pub search: str = ""
+    pub quick: str = ""
+    pub show_done: bool = false
+    pub open: Option<Open> = .None
+    pub board: u64 = 0
+    pub first_lane: u64 = 0
+    pub held: Option<Held> = .None
+    pub form: Option<Form> = .None
+    pub layer: hero.OverlayState = hero.OverlayState {}
+    pub palette: hero.PickerState
+    /// What the palette finds something for; none: it is the palette of everything.
+    pub attach: Option<planner.project.ItemRef> = .None
+    pub notices: Vec<hero.Toast> = []
+    pub notice: u64 = 0
+    /// A to-do that was taken away, until the message about it is gone.
+    pub gone: Option<planner.todo.Todo> = .None
+    pub turn: u64 = 0
+    pub chart: hero.ChartData
+    pub chart_state: hero.ChartState
+}
+
+pub fn State.new(service: str, dark: bool) -> State {
+    State {
+        theme: hero.theme.Theme.skin(if dark { .Dark } else { .Light }, .Violet)
+        service: service.clone()
+        palette: hero.PickerState.new([])
+        chart: hero.ChartData.new([], [], .Compact)
+        chart_state: hero.ChartState.new()
+    }
+}
+
+pub fn sid_of(x: Option<str>) -> str { if x is .Some(s) { s.clone() } else { "" } }
+
+/// The key of who or what is picked; "" when that is nobody.
+pub fn picked(p: hero.PickerState) -> str {
+    let keys = p.data.selected.items()
+    if keys.len() == 0 || keys[0] == NOBODY { "" } else { keys[0].clone() }
+}
+
+pub const NOBODY: str = "-"
+
+pub fn choose(move items: Vec<hero.Item>, key: str) -> hero.PickerState {
+    let p = hero.PickerState.new(move items)
+    let keys: Vec<str> = [if key == "" { NOBODY.clone() } else { key.clone() }]
+    p.data.selected = hero.core.SelectedKeys.from_keys(keys.view_of(), .Single)
+    p.data.required = true
+    move p
+}
+
+pub fn choice(key: str, label: str) -> hero.Item { hero.Item { key: key.clone(), label: label.clone() } }
+
+pub fn day_value(secs: i64) -> hero.core.DateValue { hero.core.add_days(hero.core.DateValue.epoch(), secs / planner.DAY) ?? hero.core.DateValue.epoch() }
+
+/// `today`, `in 3 days`, `2 days late`, or the date when that is far away.
+pub fn when(due: Option<rpcbin.Time>, now: i64) -> str {
+    let .Some(t) = due else { return "" }
+    let days = t.secs / planner.DAY - now / planner.DAY
+    if days == 0 { "Today" } else if days == 1 { "Tomorrow" } else if days == -1 { "1 day late" }
+    else if days < 0 && days > -60 { "${0 - days} days late" } else if days > 0 && days < 15 { "In $days days" } else { planner.nice_date(t.secs) }
+}
+
+pub fn is_late(due: Option<rpcbin.Time>, now: i64) -> bool { if due is .Some(t) { t.secs / planner.DAY < now / planner.DAY } else { false } }
+
+pub fn money(v: f64, currency: str) -> str { hero.core.ChartFormat.Decimal.text_with(planner.round(v).to_f64(), "", " $currency") }
+
+pub fn state_word(s: planner.track.ItemState) -> str {
+    match s {
+        .Open => "Open", .Planned => "Planned", .OnTrack => "On track", .AtRisk => "At risk", .Late => "Late", .Gap => "Gap", .Done => "Done",
+        .Met => "Met", .Cancelled => "Cancelled", .Dropped => "Dropped", .Closed => "Closed", .Handled => "Handled"
+    }
+}
+
+pub fn state_color(s: planner.track.ItemState) -> hero.core.Color {
+    match s { .Late => .Danger, .AtRisk => .Warning, .Gap => .Warning, .OnTrack => .Accent, .Done => .Success, .Met => .Success, .Handled => .Success, _ => .Default }
+}
+
+pub fn Open.name_of(o: Open, member: str) -> str {
+    for m in o.d.members { if sid_of(m.sid) == member { return m.name.clone() } }
+    ""
+}
+
+/// A sid is one of its kind only: a card and a member can have the same.
+pub fn Open.status(o: Open, kind: planner.project.ItemKind, sid: str) -> Option<planner.track.ItemStatus> {
+    for x in o.items { if x.item.kind == kind && x.item.sid == sid { return .Some(x.clone()) } }
+    .None
+}
+
+/// The cards of a column that are not archived, in their order.
+pub fn Open.lane(o: Open, board: str, column: str) -> Vec<planner.board.Card> {
+    let out = [c.clone() for c in o.d.cards if c.board_sid == board && c.column == column && !c.archived]
+    out.sort_by() { a, b => if a.position < b.position { .Less } else if a.position > b.position { .Greater } else { std.text.cmp(sid_of(a.sid), sid_of(b.sid)) } }
+    out
+}
+
+/// How many cards are in a column that counts as done, and how many there are.
+pub fn Open.done(o: Open) -> (u64, u64) {
+    let (done, all): (u64, u64) = (0, 0)
+    for c in o.d.cards {
+        if c.archived { continue }
+        all += 1
+        for b in o.d.boards { if sid_of(b.sid) == c.board_sid { for k in b.columns { if k.done && k.name == c.column { done += 1 } } } }
+    }
+    (done, all)
+}
+
+/// Is this item linked with this milestone? A milestone needs requirements, and deliverables ship in it.
+pub fn Open.belongs(o: Open, kind: planner.project.ItemKind, sid: str, milestone: str) -> bool {
+    for l in o.d.links {
+        if l.rel == .Needs && l.from_kind == .Milestone && l.from_sid == milestone && l.to_kind == kind && l.to_sid == sid { return true }
+        if l.rel == .ShipsIn && l.to_kind == .Milestone && l.to_sid == milestone && l.from_kind == kind && l.from_sid == sid { return true }
+    }
+    false
+}
+
+pub fn Open.is_loose(o: Open, kind: planner.project.ItemKind, sid: str) -> bool {
+    for m in o.d.milestones { if o.belongs(kind, sid, sid_of(m.sid)) { return false } }
+    true
+}
+
+/// How a project does, in one word and color, from what the service says of it.
+pub fn health(s: Summary) -> (str, hero.core.Color) {
+    if s.project.state == .Closed { return ("Closed", .Default) }
+    if s.project.state == .Paused { return ("Paused", .Default) }
+    let .Some(o) = s.over else { return ("Active", .Default) }
+    let (late, risk) = (false, false)
+    for x in o.signals { if x.kind == .Late || x.kind == .OverBudget { late = true } else { risk = true } }
+    if late { ("Needs you", .Danger) } else if risk { ("Watch", .Warning) } else { ("On track", .Success) }
+}
+
+/// How two items are linked, and whether the first is where the link starts.
+pub fn relation(a: planner.project.ItemKind, b: planner.project.ItemKind) -> Option<(planner.plan.Rel, bool)> {
+    match (a, b) {
+        (.Swot, .Milestone) => .Some((.AddressedBy, true)), (.Swot, .Requirement) => .Some((.AddressedBy, true)), (.Swot, .Deliverable) => .Some((.AddressedBy, true))
+        (.Milestone, .Swot) => .Some((.AddressedBy, false)), (.Requirement, .Swot) => .Some((.AddressedBy, false)), (.Deliverable, .Swot) => .Some((.AddressedBy, false))
+        (.Milestone, .Requirement) => .Some((.Needs, true)), (.Requirement, .Milestone) => .Some((.Needs, false))
+        (.Deliverable, .Milestone) => .Some((.ShipsIn, true)), (.Milestone, .Deliverable) => .Some((.ShipsIn, false))
+        (.Requirement, .Deliverable) => .Some((.MetBy, true)), (.Deliverable, .Requirement) => .Some((.MetBy, false))
+        (.Card, .Deliverable) => .Some((.About, true)), (.Card, .Requirement) => .Some((.About, true)), (.Card, .Milestone) => .Some((.About, true))
+        (.Deliverable, .Card) => .Some((.About, false)), (.Requirement, .Card) => .Some((.About, false)), (.Milestone, .Card) => .Some((.About, false))
+        _ => .None
+    }
+}
+
+/// What this item is linked with, from either end.
+pub fn Open.linked(o: Open, kind: planner.project.ItemKind, sid: str) -> Vec<Linked> {
+    let out: Vec<Linked> = []
+    for l in o.d.links {
+        let starts = l.from_kind == kind && l.from_sid == sid
+        if !starts && !(l.to_kind == kind && l.to_sid == sid) { continue }
+        let other = if starts { planner.item(l.to_kind, l.to_sid) } else { planner.item(l.from_kind, l.from_sid) }
+        if relation(kind, other.kind) is .Some(r) && r.0 == l.rel && r.1 == starts { out.push(Linked { link: sid_of(l.sid), item: other, label: o.label_of(other.kind, other.sid) }) }
+    }
+    out
+}
+
+/// Everything that an item of this kind can be linked with; what delivers comes first.
+pub fn Open.linkable(o: Open, kind: planner.project.ItemKind) -> Vec<Linked> {
+    let all: Vec<Linked> = []
+    for x in o.d.deliverables { all.push(Linked { item: planner.item(.Deliverable, sid_of(x.sid)), label: "${x.code}  ${x.title}" }) }
+    for x in o.d.requirements { all.push(Linked { item: planner.item(.Requirement, sid_of(x.sid)), label: "${x.code}  ${x.title}" }) }
+    for x in o.d.milestones { all.push(Linked { item: planner.item(.Milestone, sid_of(x.sid)), label: "${x.code}  ${x.title}" }) }
+    for x in o.d.swots { all.push(Linked { item: planner.item(.Swot, sid_of(x.sid)), label: "${x.code}  ${x.title}" }) }
+    for x in o.d.cards { if !x.archived { all.push(Linked { item: planner.item(.Card, sid_of(x.sid)), label: "${x.code}  ${x.title}" }) } }
+    [x.clone() for x in all if relation(kind, x.item.kind) is .Some(_)]
+}
+
+/// As text, `kind:sid`, which is how a new item is told what it is made for.
+pub fn text_of(x: planner.project.ItemRef) -> str { "${store.word(x.kind)}:${x.sid}" }
+
+pub fn ref_of(text: str) -> Option<planner.project.ItemRef> {
+    for k in LINKABLE { if text.starts_with("${store.word(k)}:") { return .Some(planner.item(k, std.text.replace(text, "${store.word(k)}:", ""))) } }
+    .None
+}
+
+const LINKABLE: [planner.project.ItemKind; 5] = [.Deliverable, .Requirement, .Milestone, .Swot, .Card]
+
+/// The kind an editor is open for, as an item; none for what has no links.
+pub fn item_kind(k: Kind) -> Option<planner.project.ItemKind> {
+    match k { .Card => .Some(.Card), .Milestone => .Some(.Milestone), .Deliverable => .Some(.Deliverable), .Requirement => .Some(.Requirement), .Swot => .Some(.Swot), _ => .None }
+}
+
+pub fn Open.label_of(o: Open, kind: planner.project.ItemKind, sid: str) -> str {
+    match kind {
+        .Milestone => if planner.row(o.d.milestones, sid) is .Some(x) { return "${x.code}  ${x.title}" }
+        .Requirement => if planner.row(o.d.requirements, sid) is .Some(x) { return "${x.code}  ${x.title}" }
+        .Deliverable => if planner.row(o.d.deliverables, sid) is .Some(x) { return "${x.code}  ${x.title}" }
+        .Card => if planner.row(o.d.cards, sid) is .Some(x) { return "${x.code}  ${x.title}" }
+        _ => ()
+    }
+    if kind == .Swot && planner.row(o.d.swots, sid) is .Some(x) { return "${x.code}  ${x.title}" }
+    store.word(kind)
+}
+
+pub fn is_risk(k: planner.plan.SwotKind) -> bool { k == .Weakness || k == .Threat }
+
+/// From 0, not weighed, to 16.
+pub fn weight(x: planner.plan.Swot) -> u64 { x.impact.to_u64() * x.likelihood.to_u64() }
+
+pub fn heat(weight: u64) -> hero.core.Color { if weight >= 9 { .Danger } else if weight >= 4 { .Warning } else { .Success } }

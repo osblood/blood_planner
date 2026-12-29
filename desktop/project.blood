@@ -1,0 +1,307 @@
+/// The pages of one project.
+namespace planner_app
+
+pub const TABS: [Tab; 6] = [.Overview, .Board, .Plan, .Swot, .People, .Money]
+
+pub fn project(s: State, o: Open, mut v: ui.View<Msg>) {
+    let t = s.theme
+    let sid = sid_of(o.d.project.sid)
+    let (word, color) = health(Summary { project: o.d.project.clone(), over: .Some(o.over.clone()) })
+    title(mut v, o.d.project.name, short(if o.d.project.description == "" { "No description yet" } else { o.d.project.description }, 120), t) { mut v =>
+        hero.chip(mut v, "health", word, t, hero.Chip { color })
+        hero.button(mut v, "edit", "Edit project", t, hero.Button { variant: .Tertiary, icon: .Some(.Pencil), icon_only: true }, .Edit { kind: .Project, sid: sid.clone() })
+        match s.tab {
+            .Plan => hero.button(mut v, "new", "Milestone", t, hero.Button { icon: .Some(.Plus) }, .New { kind: .Milestone, at: "" })
+            .Swot => hero.button(mut v, "new", "SWOT item", t, hero.Button { icon: .Some(.Plus) }, .New { kind: .Swot, at: "strength" })
+            .People => hero.button(mut v, "new", "Person", t, hero.Button { icon: .Some(.Plus) }, .New { kind: .Member, at: "" })
+            .Money => hero.button(mut v, "new", "Entry", t, hero.Button { icon: .Some(.Plus) }, .New { kind: .Entry, at: "" })
+            _ => hero.button(mut v, "new", "Card", t, hero.Button { icon: .Some(.Plus) }, .New { kind: .Card, at: "" })
+        }
+    }
+    let at: u64 = 0
+    for i in 0..TABS.len() { if TABS[i] == s.tab { at = i } }
+    let names: Vec<hero.Item> = [choice("overview", "Overview"), choice("board", "Board"), choice("plan", "Plan"), choice("swot", "SWOT"), choice("people", "People"), choice("money", "Money")]
+    hero.tabs(mut v, "tabs", names.view_of(), at, t, hero.Tabs {}) { nav => .Tabbed { nav } }
+    match s.tab { .Overview => overview(s, o, mut v), .Board => board(s, o, mut v), .Plan => plan(s, o, mut v), .Swot => swot(s, o, mut v), .People => people(s, o, mut v), .Money => finances(s, o, mut v) }
+}
+
+priv fn overview(s: State, o: Open, mut v: ui.View<Msg>) {
+    let t = s.theme
+    let (done, count) = o.done()
+    let part = planner.percent(done.to_f64(), count.to_f64())
+    let m = o.over.money.clone()
+    hero.columns(mut v, "top", hero.Columns { min_width: 250.0, gap: 14.0, most: 3 }) { mut v =>
+        hero.card(mut v, "progress", t, hero.Card { padding: 18.0 }) { mut v =>
+            v.row("in", ui.Box { gap: 16.0, align: .Center, min_h: 76.0 }) { mut v =>
+                hero.progress_circle(mut v, "ring", "Cards done", part.to_f32() / 100.0, t, hero.ProgressCircle { size: 72.0, thickness: 7.0, show_value: true, color: .Success })
+                v.col("words", ui.Box { gap: 6.0 }) { mut v => strong(mut v, "a", "$done of $count cards", t); quiet(mut v, "b", "are done", t) }
+            }
+        }
+        hero.card(mut v, "next", t, hero.Card { padding: 18.0 }) { mut v =>
+            v.col("in", ui.Box { gap: 8.0, min_h: 76.0, justify: .Center }) { mut v =>
+                quiet(mut v, "what", "Next milestone", t)
+                if o.over.next is .Some(n) {
+                    hero.text(mut v, "title", short("${n.code} ${n.title}", 40), t, hero.Text { size: 16.0, face: ui.FACE_MEDIUM, width: .Fill })
+                    v.row("chips", ui.Box { gap: 6.0 }) { mut v =>
+                        if n.target is .Some(_) { tag(mut v, "when", when(n.target, s.now), if n.days_to_go < 0 { .Danger } else { .Accent }, t) }
+                        if n.req_total > 0 { tag(mut v, "req", "${n.req_met}/${n.req_total} met", .Default, t) }
+                        if n.slip_days > 0 { tag(mut v, "slip", "slips ${n.slip_days} days", .Warning, t) }
+                    }
+                } else { hero.button(mut v, "add", "Set a milestone", t, hero.Button { variant: .Tertiary, size: .Sm, icon: .Some(.Flag) }, .New { kind: .Milestone, at: "" }) }
+            }
+        }
+        hero.card(mut v, "money", t, hero.Card { padding: 18.0 }) { mut v =>
+            v.col("in", ui.Box { gap: 9.0, min_h: 76.0, justify: .Center }) { mut v =>
+                quiet(mut v, "what", "Spent and committed", t)
+                hero.text(mut v, "spent", money(m.spent + m.committed, m.currency), t, hero.Text { size: 16.0, face: ui.FACE_MEDIUM, width: .Fill })
+                if m.budget > 0.0 {
+                    bar(mut v, "bar", planner.percent(m.spent + m.committed, m.budget), if m.overshoot > 0.0 { .Danger } else { .Accent }, t)
+                    quiet(mut v, "of", "of ${money(m.budget, m.currency)}", t)
+                } else { quiet(mut v, "of", "No budget yet", t) }
+            }
+        }
+    }
+    if o.d.project.purpose.statement != "" {
+        hero.card(mut v, "purpose", t, hero.Card { padding: 18.0, gap: 8.0 }) { mut v =>
+            head(mut v, "Why we do this", "", t, .None)
+            plain(mut v, "text", o.d.project.purpose.statement, t)
+        }
+    }
+    hero.card(mut v, "attention", t, hero.Card { padding: 18.0, gap: 6.0 }) { mut v =>
+        head(mut v, "Needs attention", if o.over.signal_count.to_u64() > o.over.signals.len() { "the first ${o.over.signals.len()} of ${o.over.signal_count}" } else { "" }, t, .None)
+        signals(mut v, sid_of(o.d.project.sid), "", o.over.signals, t)
+        if o.over.signals.len() == 0 { hero.empty_state(mut v, "none", t, hero.EmptyState { title: "All clear", description: "Nothing is late, at risk or over budget.", icon: .Some(.CircleCheck) }) { _ => () } }
+    }
+}
+
+// ---- the board
+
+pub const CARD_H: f32 = 104.0
+pub const CARD_GAP: f32 = 10.0
+pub const LANE_PAD: f32 = 10.0
+pub const LANE_GAP: f32 = 12.0
+
+/// How many columns fit, and the first of them.
+pub fn lanes(s: State, width: f32, count: u64) -> (u64, u64) {
+    let fit = std.num.clamp(((width + LANE_GAP) / (176.0 + LANE_GAP)).to_u64(), 1, std.num.max(1, count))
+    (fit, std.num.min(s.first_lane, count - std.num.min(count, fit)))
+}
+
+/// Where in a column a card falls that is dropped at `y`, counted from the top of the first card.
+pub fn place_at(y: f32, count: u64) -> u64 { std.num.min(count, (std.f32.max(0.0, y + CARD_GAP * 0.5) / (CARD_H + CARD_GAP)).to_u64()) }
+
+priv fn board(s: State, o: Open, mut v: ui.View<Msg>) {
+    let t = s.theme
+    if o.d.boards.len() == 0 { hero.empty_state(mut v, "none", t, hero.EmptyState { title: "This project has no board", icon: .Some(.Columns2) }) { _ => () }; return }
+    let which = std.num.min(s.board, o.d.boards.len() - 1)
+    let b = o.d.boards[which]
+    if o.d.boards.len() > 1 {
+        let names = [choice(sid_of(x.sid), x.name) for x in o.d.boards]
+        hero.tabs(mut v, "boards", names.view_of(), which, t, hero.Tabs { secondary: true, size: .Sm }) { nav => .PickBoard { nav } }
+    }
+    let count = b.columns.len()
+    let room = hero.available_width(mut v)
+    let (fit, first) = lanes(s, room, count)
+    if fit < count {
+        v.row("more", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            hero.button(mut v, "left", "Columns before", t, hero.Button { variant: .Tertiary, size: .Sm, icon: .Some(.ChevronLeft), icon_only: true, disabled: first == 0 }, .Lanes { first: if first == 0 { 0 } else { first - 1 } })
+            quiet(mut v, "which", "Columns ${first + 1} to ${first + fit} of $count", t)
+            hero.button(mut v, "right", "Columns after", t, hero.Button { variant: .Tertiary, size: .Sm, icon: .Some(.ChevronRight), icon_only: true, disabled: first + fit >= count }, .Lanes { first: first + 1 })
+        }
+    }
+    let w = (room - LANE_GAP * (fit - 1).to_f32()) / fit.to_f32()
+    v.row("lanes", ui.Box { gap: LANE_GAP }) { mut v => for i in first..first + fit { lane(s, o, b, i, w, mut v) } }
+}
+
+priv fn lane(s: State, o: Open, b: planner.board.Board, i: u64, w: f32, mut v: ui.View<Msg>) {
+    let t = s.theme
+    let k = b.columns[i]
+    let cards = o.lane(sid_of(b.sid), k.name)
+    let target = if s.held is .Some(h) { h.lane == i } else { false }
+    let full = k.wip_limit > 0 && cards.len() > k.wip_limit.to_u64()
+    let look = v.style(ui.Style { bg: .Some(hero.ink(if target { t.soft(.Accent, false) } else { t.background_secondary() })), border: .Some(if target { hero.ink(t.accent) } else { ui.Color.clear() }), border_w: 1.0, radius: 16.0 })
+    v.col_at("lane", i, ui.Box { w: .Fixed(w), gap: CARD_GAP, pad: all(LANE_PAD), min_h: 380.0, style: look }) { mut v =>
+        v.row("head", ui.Box { gap: 8.0, align: .Center, h: .Fixed(30.0), pad: sides(6.0, 0.0) }) { mut v =>
+            dot(mut v, "dot", if k.done { .Success } else if full { .Danger } else { .Accent }, t)
+            hero.text(mut v, "name", short(k.name, 18), t, hero.Text { size: 13.5, face: ui.FACE_MEDIUM })
+            hero.text(mut v, "count", if k.wip_limit > 0 { "${cards.len()} / ${k.wip_limit}" } else { "${cards.len()}" }, t, hero.Text { size: 12.5, muted: !full, color: if full { .Some(t.danger) } else { .None }, width: .Fill })
+            hero.button(mut v, "add", "Add a card to ${k.name}", t, hero.Button { variant: .Ghost, size: .Sm, icon: .Some(.Plus), icon_only: true }, .New { kind: .Card, at: k.name.clone() })
+        }
+        for c in cards { card(s, o, c, k.done, mut v) }
+        if cards.len() == 0 {
+            v.row("none", ui.Box { h: .Fixed(64.0), align: .Center, justify: .Center }) { mut v => hero.text(mut v, "text", if target { "Drop it here" } else { "No cards" }, t, hero.Text { size: 12.5, muted: true }) }
+        }
+    }
+}
+
+priv fn card(s: State, o: Open, c: planner.board.Card, done: bool, mut v: ui.View<Msg>) {
+    let sid = sid_of(c.sid)
+    let held = if s.held is .Some(h) { h.sid == sid } else { false }
+    face(s, o, c, done, sid, .Fill, if held { 0.35 } else { 1.0 }, mut v)
+    v.on_click(.Edit { kind: .Card, sid: sid.clone() })
+    v.on_drag { event => .Some(.Drag { sid: sid.clone(), event }) }
+    // From the keyboard: with Option the card moves, instead of the focus.
+    v.on_key(.Left, ui.Mods { opt: true }, .Shift { sid: sid.clone(), by: -1 })
+    v.on_key(.Right, ui.Mods { opt: true }, .Shift { sid: sid.clone(), by: 1 })
+    v.describe_click_label("Open card ${c.title}")
+}
+
+/// How a card looks, in its column and under the pointer.
+pub fn face(s: State, o: Open, c: planner.board.Card, done: bool, key: str, w: ui.Sizing, opacity: f32, mut v: ui.View<Msg>) {
+    let t = s.theme
+    let late = is_late(c.due, s.now) && !done
+    let look = v.style(ui.Style { bg: .Some(hero.ink(t.surface)), border: .Some(hero.ink(if late { t.danger } else { t.border })), hover_border: .Some(hero.ink(t.accent)), border_w: 1.0, radius: 12.0, opacity, group_opacity: true, clip_children: true })
+    v.col(key, ui.Box { w, h: .Fixed(CARD_H), gap: 6.0, pad: all(12.0), style: look }) { mut v =>
+        hero.text(mut v, "title", short(c.title, 48), t, hero.Text { size: 13.5, face: ui.FACE_MEDIUM, muted: done, width: .Fill, line_height: 18.0 })
+        v.spacer("space", .Fill, .Fill)
+        v.row("foot", ui.Box { gap: 6.0, align: .Center, h: .Fixed(24.0) }) { mut v =>
+            if c.due is .Some(_) && !done { tag(mut v, "due", when(c.due, s.now), if late { .Danger } else { .Default }, t) } else { hero.text(mut v, "code", c.code, t, hero.Text { size: 12.0, muted: true }) }
+            if c.checklist.len() > 0 { hero.text(mut v, "steps", "✓ ${c.checklist.count() { it => it.done }}/${c.checklist.len()}", t, hero.Text { size: 12.0, muted: true }) }
+            v.spacer("space", .Fill, .Hug)
+            let who = o.name_of(c.owner_sid)
+            if who != "" { hero.avatar(mut v, "who", who, t, hero.Avatar { size: 24.0, color: .Accent, soft: true }) }
+        }
+    }
+}
+
+// ---- the plan
+
+priv fn plan(s: State, o: Open, mut v: ui.View<Msg>) {
+    let t = s.theme
+    if o.d.milestones.len() == 0 {
+        hero.card(mut v, "none", t, hero.Card { padding: 40.0 }) { mut v =>
+            hero.empty_state(mut v, "empty", t, hero.EmptyState { title: "Where do you want to be, and when?", description: "A milestone is a day on which something must be true. Under it comes what it needs, and what ships in it.", icon: .Some(.Flag) }) { mut v =>
+                hero.button(mut v, "new", "First milestone", t, hero.Button { icon: .Some(.Plus) }, .New { kind: .Milestone, at: "" })
+            }
+        }
+    }
+    for m in o.d.milestones {
+        let sid = sid_of(m.sid)
+        hero.card(mut v, sid, t, hero.Card { padding: 14.0, gap: 4.0 }) { mut v =>
+            line(mut v, "milestone", "Open milestone ${m.title}", t, .Edit { kind: .Milestone, sid: sid.clone() }) { mut v =>
+                badge(mut v, "badge", .Flag, .Accent, t)
+                v.col("words", ui.Box { gap: 5.0 }) { mut v =>
+                    hero.text(mut v, "title", short("${m.code}  ${m.title}", 70), t, hero.Text { size: 15.5, face: ui.FACE_MEDIUM, width: .Fill })
+                    quiet(mut v, "when", if m.target_date is .Some(_) { if planner.nice_day(m.target_date) == when(m.target_date, s.now) { planner.nice_day(m.target_date) } else { "${planner.nice_day(m.target_date)} · ${when(m.target_date, s.now)}" } } else { "No date yet" }, t)
+                }
+                status(o, .Milestone, sid, mut v, t)
+            }
+            for r in o.d.requirements { if o.belongs(.Requirement, sid_of(r.sid), sid) { needed(o, r, mut v, t) } }
+            for d in o.d.deliverables { if o.belongs(.Deliverable, sid_of(d.sid), sid) { shipped(o, d, mut v, t) } }
+            v.row("add", ui.Box { gap: 6.0, pad: sides(46.0, 4.0) }) { mut v =>
+                hero.button(mut v, "requirement", "Requirement", t, hero.Button { variant: .Ghost, size: .Sm, icon: .Some(.Plus) }, .New { kind: .Requirement, at: "milestone:$sid" })
+                hero.button(mut v, "deliverable", "Deliverable", t, hero.Button { variant: .Ghost, size: .Sm, icon: .Some(.Plus) }, .New { kind: .Deliverable, at: "milestone:$sid" })
+            }
+        }
+    }
+    let loose = o.d.requirements.any() { it => o.is_loose(.Requirement, sid_of(it.sid)) } || o.d.deliverables.any() { it => o.is_loose(.Deliverable, sid_of(it.sid)) }
+    if loose {
+        hero.card(mut v, "loose", t, hero.Card { padding: 14.0, gap: 4.0 }) { mut v =>
+            v.row("head", ui.Box { pad: all(10.0) }) { mut v => strong(mut v, "title", "Not in a milestone", t) }
+            for r in o.d.requirements { if o.is_loose(.Requirement, sid_of(r.sid)) { needed(o, r, mut v, t) } }
+            for d in o.d.deliverables { if o.is_loose(.Deliverable, sid_of(d.sid)) { shipped(o, d, mut v, t) } }
+        }
+    }
+}
+
+priv fn status(o: Open, kind: planner.project.ItemKind, sid: str, mut v: ui.View<Msg>, t: hero.theme.Theme) {
+    if o.status(kind, sid) is .Some(x) {
+        if x.progress_of != "" { hero.text(mut v, "progress", x.progress_of, t, hero.Text { size: 12.5, muted: true }) }
+        tag(mut v, "state", state_word(x.label), state_color(x.label), t)
+    }
+}
+
+priv fn needed(o: Open, r: planner.plan.Requirement, mut v: ui.View<Msg>, t: hero.theme.Theme) {
+    let sid = sid_of(r.sid)
+    v.row("r$sid", ui.Box { pad: ui.Insets { left: 36.0, right: 0.0, top: 0.0, bottom: 0.0 } }) { mut v =>
+        line(mut v, "open", "Open requirement ${r.title}", t, .Edit { kind: .Requirement, sid: sid.clone() }) { mut v =>
+            hero.hero_icon(mut v, "icon", .ListChecks, 16.0, t.muted, "")
+            plain(mut v, "title", short("${r.code}  ${r.title}", 70), t)
+            status(o, .Requirement, sid, mut v, t)
+        }
+    }
+}
+
+priv fn shipped(o: Open, d: planner.plan.Deliverable, mut v: ui.View<Msg>, t: hero.theme.Theme) {
+    let sid = sid_of(d.sid)
+    v.row("d$sid", ui.Box { pad: ui.Insets { left: 36.0, right: 0.0, top: 0.0, bottom: 0.0 } }) { mut v =>
+        line(mut v, "open", "Open deliverable ${d.title}", t, .Edit { kind: .Deliverable, sid: sid.clone() }) { mut v =>
+            hero.hero_icon(mut v, "icon", .Package, 16.0, t.muted, "")
+            plain(mut v, "title", short("${d.code}  ${d.title}", 70), t)
+            status(o, .Deliverable, sid, mut v, t)
+        }
+    }
+}
+
+// ---- people and money
+
+priv fn people(s: State, o: Open, mut v: ui.View<Msg>) {
+    let t = s.theme
+    hero.columns(mut v, "people", hero.Columns { min_width: 280.0, gap: 14.0, most: 3 }) { mut v =>
+        for m in o.d.members {
+            if m.state == .Left || m.state == .Removed { continue }
+            let sid = sid_of(m.sid)
+            let look = v.style(ui.Style { bg: .Some(hero.ink(t.surface)), hover_bg: .Some(hero.ink(t.surface_hover())), border: .Some(hero.ink(t.border)), hover_border: .Some(hero.ink(t.accent)), border_w: 1.0, radius: 18.0 })
+            v.col(sid, ui.Box { gap: 14.0, pad: all(18.0), style: look }) { mut v =>
+                v.row("who", ui.Box { gap: 12.0, align: .Center }) { mut v =>
+                    hero.avatar(mut v, "face", m.name, t, hero.Avatar { size: 40.0, color: .Accent, soft: true })
+                    v.col("words", ui.Box { gap: 5.0 }) { mut v => strong(mut v, "name", short(m.name, 28), t); quiet(mut v, "about", short(if m.about == "" { m.email } else { m.about }, 34), t) }
+                    if m.role == .Lead { tag(mut v, "role", "Lead", .Accent, t) } else if m.role == .Viewer { tag(mut v, "role", "Viewer", .Default, t) }
+                }
+                for l in o.load {
+                    if l.target != "member" || l.sid != sid { continue }
+                    bar(mut v, "load", l.pct, if l.over { .Danger } else { .Success }, t)
+                    quiet(mut v, "booked", "${l.pct}% booked for 30 days · ${l.open_items} open", t)
+                }
+            }
+            v.on_click(.Edit { kind: .Member, sid: sid.clone() })
+            v.describe_click_label("Open ${m.name}")
+        }
+    }
+}
+
+priv fn finances(s: State, o: Open, mut v: ui.View<Msg>) {
+    let t = s.theme
+    let m = o.over.money.clone()
+    hero.columns(mut v, "figures", hero.Columns { min_width: 215.0, gap: 14.0, most: 4 }) { mut v =>
+        figure(mut v, "budget", .Wallet, .Accent, money(m.budget, m.currency), "Budget", t)
+        figure(mut v, "spent", .CreditCard, .Accent, money(m.spent, m.currency), "Spent", t)
+        figure(mut v, "end", .TrendingUp, if m.overshoot > 0.0 { .Danger } else { .Success }, money(m.forecast_end, m.currency), if m.overshoot > 0.0 { "${money(m.overshoot, "")}over budget" } else { "Expected at the end" }, t)
+        figure(mut v, "revenue", .DollarSign, .Success, money(m.revenue_done, m.currency), "Revenue so far", t)
+    }
+    if m.unconverted.len() > 0 { hero.alert(mut v, "rates", t, hero.Alert { title: "Some amounts are not counted", description: "There is no rate for ${std.text.join(m.unconverted, ", ")}.", color: .Warning }, .None) }
+    if o.months.len() > 1 {
+        hero.card(mut v, "time", t, hero.Card { padding: 18.0 }) { mut v =>
+            head(mut v, "Cost over time", "added up, in ${m.currency}", t, .None)
+            hero.area_chart(mut v, "chart", "Cost over time", s.chart, s.chart_state, t, hero.Chart { stretch: true, height: 220.0 }) { event => .Chart { event } }
+        }
+    }
+    hero.columns(mut v, "both", hero.Columns { min_width: 340.0, gap: 14.0, most: 2 }) { mut v =>
+        hero.card(mut v, "centers", t, hero.Card { padding: 18.0, gap: 6.0 }) { mut v =>
+            head(mut v, "Budgets", "", t, .Some(("Budget", Msg.New { kind: .Center, at: "" })))
+            for c in m.centers {
+                let look = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(hero.ink(t.surface_hover())), radius: 12.0 })
+                v.col(c.sid, ui.Box { gap: 9.0, pad: all(10.0), style: look }) { mut v =>
+                    v.row("words", ui.Box { gap: 8.0, align: .Center }) { mut v => strong(mut v, "name", short(c.name, 34), t); hero.text(mut v, "left", "${money(c.left, m.currency)} left", t, hero.Text { size: 12.5, muted: !c.over, color: if c.over { .Some(t.danger) } else { .None } }) }
+                    bar(mut v, "bar", c.pct, if c.over { .Danger } else { .Accent }, t)
+                }
+                v.on_click(.Edit { kind: .Center, sid: c.sid.clone() })
+                v.describe_click_label("Open budget ${c.name}")
+            }
+            if m.centers.len() == 0 { quiet(mut v, "none", "A budget is a pot of money, such as Development or Marketing.", t) }
+        }
+        hero.card(mut v, "entries", t, hero.Card { padding: 18.0, gap: 6.0 }) { mut v =>
+            head(mut v, "Costs and revenue", if o.d.entries.len() > 40 { "the last 40 of ${o.d.entries.len()}" } else { "" }, t, .Some(("Entry", Msg.New { kind: .Entry, at: "" })))
+            for i in 0..std.num.min(40, o.d.entries.len()) {
+                let e = o.d.entries[i]
+                let sid = sid_of(e.sid)
+                line(mut v, sid, "Open ${e.title}", t, .Edit { kind: .Entry, sid: sid.clone() }) { mut v =>
+                    v.col("words", ui.Box { gap: 5.0 }) { mut v => strong(mut v, "title", short(e.title, 40), t); quiet(mut v, "date", "${planner.nice_date(e.date.secs)} · ${match e.state { .Planned => "planned", .Committed => "committed", .Done => "done" }}", t) }
+                    let sum = money(e.amount, if e.currency == "" { m.currency } else { e.currency })
+                    hero.text(mut v, "amount", if e.kind == .Revenue { "+ $sum" } else { sum }, t, hero.Text { size: 13.5, face: ui.FACE_MEDIUM, color: if e.kind == .Revenue { .Some(t.soft_foreground(.Success)) } else { .None } })
+                }
+            }
+            if o.d.entries.len() == 0 { quiet(mut v, "none", "What it costs and what it brings in, as it happens.", t) }
+        }
+    }
+}

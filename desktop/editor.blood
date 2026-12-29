@@ -1,0 +1,149 @@
+/// The panel at the right, in which everything is made and changed.
+namespace planner_app
+
+pub fn noun(k: Kind) -> str {
+    match k { .Project => "project", .Card => "card", .Milestone => "milestone", .Deliverable => "deliverable", .Requirement => "requirement", .Member => "person", .Entry => "entry", .Center => "budget", .Todo => "to-do", .Swot => "SWOT item" }
+}
+
+/// The first field of the panel, which gets the focus.
+pub fn first_field() -> ui.Id { ui.key("root").child("editor").child("place").child("panel").child("form").child("title").child("text").child("edit") }
+
+pub fn editor(s: State, f: Form, mut v: ui.View<Msg>) {
+    let t = s.theme
+    let fresh = f.sid == ""
+    let k = f.kind
+    let named = k == .Project || k == .Member || k == .Center
+    let tall = std.f32.max(200.0, v.height() - 150.0)
+    hero.drawer(mut v, "editor", if fresh { "New ${noun(k)}" } else { "Edit ${noun(k)}" }, .Right, t, hero.Panel { width: 430.0 }, .Close) { mut v =>
+        v.scroll("form", ui.Box { h: .Fixed(tall), gap: 16.0, pad: ui.Insets { left: 2.0, right: 8.0, top: 4.0, bottom: 12.0 } }) { mut v =>
+            hero.field(mut v, "title", if named { "Name" } else { "Title" }, true, t) { mut v =>
+                hero.input(mut v, "text", if named { "Name" } else { "What is it about?" }, f.title, t, hero.Input { secondary: true, invalid: f.error != "" && f.title.trim().len() == 0 }) { move text => .Title { text: move text } }
+            }
+            if f.error != "" { hero.alert(mut v, "error", t, hero.Alert { title: f.error.clone(), color: .Danger }, .None) }
+            match k {
+                .Project => {
+                    hero.field(mut v, "purpose", "Why do we do this?", false, t) { mut v => hero.input(mut v, "text", "The purpose, in one sentence", f.extra, t, hero.Input { secondary: true }) { move text => .Extra { text: move text } } }
+                    if fresh {
+                        hero.field(mut v, "lead", "Who leads it?", false, t) { mut v => hero.input(mut v, "text", "A name", f.step, t, hero.Input { secondary: true, icon: .Some(.User) }) { move text => .StepText { text: move text } } }
+                        hero.field(mut v, "currency", "Currency", false, t) { mut v => hero.input(mut v, "text", "EUR", f.amount, t, hero.Input { secondary: true }) { move text => .Amount { text: move text } } }
+                    } else { pick(mut v, "choice", "State", f.choice, t) { move event => .Choice { event: move event } } }
+                }
+                .Member => {
+                    pick(mut v, "choice", "Role", f.choice, t) { move event => .Choice { event: move event } }
+                    hero.field(mut v, "email", "Email", false, t) { mut v => hero.input(mut v, "text", "Email", f.extra, t, hero.Input { secondary: true, icon: .Some(.Mail) }) { move text => .Extra { text: move text } } }
+                    hero.field(mut v, "amount", "Days available a month", false, t) { mut v => hero.input(mut v, "text", "20", f.amount, t, hero.Input { secondary: true }) { move text => .Amount { text: move text } } }
+                }
+                .Entry => {
+                    hero.switch(mut v, "revenue", "This is revenue", f.flag, t, hero.Choice { color: .Success }, .Flag)
+                    hero.field(mut v, "amount", "Amount", true, t) { mut v => hero.input(mut v, "text", "0", f.amount, t, hero.Input { secondary: true, icon: .Some(.Wallet) }) { move text => .Amount { text: move text } } }
+                    pick(mut v, "choice", "State", f.choice, t) { move event => .Choice { event: move event } }
+                    if !f.flag { pick(mut v, "owner", "From which budget?", f.owner, t) { move event => .Owner { event: move event } } }
+                }
+                .Center => {
+                    hero.field(mut v, "amount", "Budget", false, t) { mut v => hero.input(mut v, "text", "0", f.amount, t, hero.Input { secondary: true, icon: .Some(.Wallet) }) { move text => .Amount { text: move text } } }
+                    pick(mut v, "owner", "Who looks after it?", f.owner, t) { move event => .Owner { event: move event } }
+                }
+                .Swot => {
+                    // What answers it is what it is about.
+                    if s.open is .Some(o) { links(f, o, .Swot, mut v, t) }
+                    pick(mut v, "side", "What is it?", f.side, t) { move event => .Pick { slot: .Side, event: move event } }
+                    v.row("weight", ui.Box { gap: 12.0 }) { mut v =>
+                        half(mut v, "impact", "It matters", f.impact, t) { move event => .Pick { slot: .Impact, event: move event } }
+                        half(mut v, "likelihood", "It is likely", f.likelihood, t) { move event => .Pick { slot: .Likelihood, event: move event } }
+                    }
+                    pick(mut v, "choice", "What do we do with it?", f.choice, t) { move event => .Choice { event: move event } }
+                    hero.field(mut v, "extra", "How?", false, t) { mut v => hero.input(mut v, "text", "In one sentence", f.extra, t, hero.Input { secondary: true }) { move text => .Extra { text: move text } } }
+                    pick(mut v, "owner", "Who watches it?", f.owner, t) { move event => .Owner { event: move event } }
+                    pick(mut v, "stage", "State", f.stage, t) { move event => .Pick { slot: .Stage, event: move event } }
+                }
+                .Todo => pick(mut v, "choice", "Priority", f.choice, t) { move event => .Choice { event: move event } }
+                _ => {
+                    pick(mut v, "choice", match k { .Card => "Column", .Requirement => "How important?", _ => "State" }, f.choice, t) { move event => .Choice { event: move event } }
+                    pick(mut v, "owner", "Who does it?", f.owner, t) { move event => .Owner { event: move event } }
+                }
+            }
+            if k != .Project && k != .Member && k != .Center {
+                if k != .Entry { hero.switch(mut v, "dated", if k == .Milestone { "It has a date" } else if k == .Swot { "Look at it again on a day" } else { "It is due on a day" }, f.dated, t, hero.Choice {}, .Dated) }
+                if f.dated {
+                    hero.date_picker(mut v, "due", f.due, t, hero.DatePicker { label: "Date", field: hero.Input { secondary: true } }) { move event => .Due { event: move event } }
+                    let day = f.due.start.value.ordinal() * planner.DAY
+                    quiet(mut v, "day", if when(.Some(rpcbin.Time { secs: day }), s.now) == planner.nice_date(day) { "${std.time.weekday_short(f.due.start.value.weekday())} ${planner.nice_date(day)}" } else { "${std.time.weekday_short(f.due.start.value.weekday())} ${planner.nice_date(day)} · ${when(.Some(rpcbin.Time { secs: day }), s.now)}" }, t)
+                }
+            }
+            if k == .Card || k == .Deliverable || k == .Requirement {
+                hero.field(mut v, "steps", if k == .Requirement { "It is met when" } else { "Checklist" }, false, t) { mut v =>
+                    for i in 0..f.steps.len() {
+                        v.row_ix(i, ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                            hero.checkbox(mut v, "tick", f.steps[i].text, f.steps[i].done, t, hero.Choice { color: .Success }, .Step { index: i })
+                            v.spacer("space", .Fill, .Hug)
+                            hero.button(mut v, "drop", "Remove ${f.steps[i].text}", t, hero.Button { variant: .Ghost, size: .Sm, icon: .Some(.X), icon_only: true }, .StepDrop { index: i })
+                        }
+                    }
+                    v.row("new", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                        hero.input(mut v, "text", "Add a step", f.step, t, hero.Input { secondary: true }) { move text => .StepText { text: move text } }
+                        hero.button(mut v, "add", "Add step", t, hero.Button { variant: .Tertiary, icon: .Some(.Plus), icon_only: true }, .StepAdd)
+                    }
+                }
+            }
+            if k != .Swot && item_kind(k) is .Some(own) && s.open is .Some(o) { links(f, o, own, mut v, t) }
+            hero.field(mut v, "notes", if k == .Card || k == .Todo || k == .Entry { "Notes" } else { "Description" }, false, t) { mut v =>
+                hero.text_area(mut v, "text", "Anything worth knowing", f.notes, 110.0, t, hero.Input { secondary: true }) { move change => .Notes { change: move change } }
+            }
+        }
+        // Here and not in the window: what lies under an open panel gets no keys.
+        if !f.deleting {
+            for i in 0..2 { v.key(.Char(115), ui.Mods { cmd: i == 0, ctrl: i == 1 }, .Save) }
+            if k != .Project && f.step.trim().len() > 0 { v.key(.Enter, ui.Mods {}, .StepAdd) }
+        }
+        v.row("foot", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            if !fresh { hero.button(mut v, "delete", "Delete", t, hero.Button { variant: .DangerSoft, icon: .Some(.Trash2), icon_only: true }, .AskDelete) }
+            v.row("hint", ui.Box { justify: .End }) { mut v => hero.text(mut v, "keys", "⌘S", t, hero.Text { size: 12.0, muted: true }) }
+            hero.button(mut v, "cancel", "Cancel", t, hero.Button { variant: .Tertiary }, .Close)
+            hero.button(mut v, "save", if fresh { "Create" } else { "Save" }, t, hero.Button { icon: .Some(.Check) }, .Save)
+        }
+    }
+    if f.deleting {
+        let detail = match k {
+            .Project => "Its board, plan, people and money go with it. This cannot be undone."
+            .Todo => "You can undo this for a few seconds."
+            _ => "What is linked to it stays; the links go. This cannot be undone."
+        }
+        hero.alert_dialog(mut v, "sure", t, hero.AlertDialog { title: "Delete “${short(f.title, 40)}”?", detail }, .KeepIt, .Delete)
+    }
+}
+
+priv fn pick(mut v: ui.View<Msg>, key: str, label: str, p: hero.PickerState, t: hero.theme.Theme, send: (move hero.PickerEvent) -> Msg) {
+    hero.field(mut v, key, label, false, t) { mut v => hero.select(mut v, "pick", label, p, t, hero.Picker { width: 370.0 }, send) }
+}
+
+priv fn half(mut v: ui.View<Msg>, key: str, label: str, p: hero.PickerState, t: hero.theme.Theme, send: (move hero.PickerEvent) -> Msg) {
+    v.col(key, ui.Box { gap: 6.0 }) { mut v => hero.field(mut v, "field", label, false, t) { mut v => hero.select(mut v, "pick", label, p, t, hero.Picker { width: 178.0 }, send) } }
+}
+
+/// What it is linked with, and below that a field in which a few letters find more.
+priv fn links(f: Form, o: Open, own: planner.project.ItemKind, mut v: ui.View<Msg>, t: hero.theme.Theme) {
+    hero.field(mut v, "links", if own == .Swot { "Answered by" } else { "Linked with" }, false, t) { mut v =>
+        for x in f.links { linked(mut v, x, true, t) }
+        hero.search_field(mut v, "find", if own == .Swot { "Find a deliverable, requirement or milestone" } else { "Find something to link" }, f.find, t, hero.Input { secondary: true }) { move text => .Find { text: move text } }
+        let find = f.find.trim().lower()
+        let shown: u64 = 0
+        for x in o.linkable(own) {
+            // Without a word it offers what delivers; a word finds it all.
+            if shown >= 3 && find.len() == 0 || shown >= 6 { break }
+            if (f.links.any() { it => it.item.kind == x.item.kind && it.item.sid == x.item.sid }) { continue }
+            if find.len() > 0 && !x.label.lower().contains(find) { continue }
+            linked(mut v, x, false, t)
+            shown += 1
+        }
+        if shown == 0 { quiet(mut v, "none", if find.len() > 0 { "Nothing is called that." } else { "There is nothing more to link." }, t) }
+    }
+}
+
+priv fn linked(mut v: ui.View<Msg>, x: Linked, on: bool, t: hero.theme.Theme) {
+    let key = text_of(x.item)
+    line(mut v, key, "${if on { "Unlink" } else { "Link" }} ${x.label}", t, .Link { item: x.item.clone() }) { mut v =>
+        hero.hero_icon(mut v, "icon", item_icon(x.item.kind), 15.0, if on { t.soft_foreground(.Accent) } else { t.muted }, "")
+        hero.text(mut v, "label", short(x.label, 42), t, hero.Text { size: 13.5, face: if on { ui.FACE_MEDIUM } else { ui.FACE_REGULAR }, width: .Fill })
+        hero.hero_icon(mut v, "do", if on { .X } else { .Plus }, 14.0, t.muted, "")
+    }
+}

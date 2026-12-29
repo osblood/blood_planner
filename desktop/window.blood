@@ -1,0 +1,99 @@
+/// The window: the bar at the left, the page, and what lies over them.
+namespace planner_app
+
+/// Below this the bar at the left shows only its icons.
+pub const NARROW: f32 = 900.0
+
+pub fn draw(s: State, mut v: ui.View<Msg>) {
+    let t = s.theme
+    let narrow = v.width() < NARROW
+    v.stack("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(hero.ink(t.background)) }) }) { mut v =>
+        if s.offline != "" { offline(s, mut v) } else {
+            v.row("layout", ui.Box { h: .Fill }) { mut v =>
+                sidebar(s, narrow, mut v)
+                v.scroll("${match s.page { .Home => "home", .Projects => "projects", .Todos => "todos", .Project => "project" }}", ui.Box { h: .Fill, gap: 18.0, pad: all(if narrow { 16.0 } else { 28.0 }) }) { mut v =>
+                    match s.page {
+                        .Home => home(s, mut v)
+                        .Projects => projects(s, mut v)
+                        .Todos => todos(s, mut v)
+                        .Project => if s.open is .Some(o) { project(s, o, mut v) }
+                    }
+                }
+            }
+            if s.form is .Some(f) { editor(s, f, mut v) }
+            if s.palette.overlay.open { hero.command_palette(mut v, "palette", s.palette, t, hero.Picker { width: 520.0, rows: 8 }) { move event => .Command { event: move event } } }
+            if s.held is .Some(h) && s.open is .Some(o) { carried(s, o, h, mut v) }
+        }
+        // Under an open editor the buttons are where the messages come.
+        if s.form is .None { hero.toast_region(mut v, "notices", s.notices.view_of(), t) { key => .Dismiss { key: key.clone() } } }
+        if s.form is .None && !s.palette.overlay.open {
+            // A field of one line leaves Enter to the window.
+            if s.page == .Todos && s.quick.trim().len() > 0 { v.key(.Enter, ui.Mods {}, .QuickAdd) }
+            for i in 0..2 {
+                let mods = ui.Mods { cmd: i == 0, ctrl: i == 1 }
+                v.key(.Char(107), mods, .Palette)
+                v.key(.Char(110), mods, .New { kind: if s.page == .Project { .Card } else if s.page == .Todos { .Todo } else { .Project }, at: "" })
+                v.key(.Char(114), mods, .Reload)
+            }
+        }
+    }
+}
+
+/// The card under the pointer. It takes no input, so the pointer stays with the card in its column.
+priv fn carried(s: State, o: Open, h: Held, mut v: ui.View<Msg>) {
+    for c in o.d.cards {
+        if sid_of(c.sid) != h.sid { continue }
+        let over = v.style(ui.Style { overlay: true, blocks_input: false })
+        v.col("carried", ui.Box { h: .Fill, style: over, pad: ui.Insets { left: std.f32.max(0.0, h.x), top: std.f32.max(0.0, h.y), right: 0.0, bottom: 0.0 } }) { mut v => face(s, o, c, false, "card", .Fixed(h.w), 0.95, mut v) }
+    }
+}
+
+priv fn offline(s: State, mut v: ui.View<Msg>) {
+    let t = s.theme
+    v.col("offline", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+        hero.card(mut v, "card", t, hero.Card { width: .Fixed(460.0), padding: 32.0 }) { mut v =>
+            hero.empty_state(mut v, "empty", t, hero.EmptyState { title: "The planner does not answer", description: s.offline.clone(), icon: .Some(.WifiOff) }) { mut v =>
+                hero.button(mut v, "again", "Try again", t, hero.Button { icon: .Some(.RefreshCw) }, .Reload)
+            }
+        }
+    }
+}
+
+priv fn sidebar(s: State, narrow: bool, mut v: ui.View<Msg>) {
+    let t = s.theme
+    let look = v.style(ui.Style { bg: .Some(hero.ink(t.surface)) })
+    v.col("side", ui.Box { w: .Fixed(if narrow { 64.0 } else { 224.0 }), h: .Fill, gap: 4.0, pad: sides(12.0, 18.0), style: look }) { mut v =>
+        v.row("logo", ui.Box { gap: 10.0, align: .Center, pad: sides(4.0, 0.0) }) { mut v =>
+            badge(mut v, "mark", .Compass, .Accent, t)
+            if !narrow { hero.text(mut v, "name", "Planner", t, hero.Text { size: 17.0, face: ui.FACE_BOLD, width: .Fill }) }
+        }
+        v.spacer("a", .Hug, .Fixed(12.0))
+        place(mut v, "find", .Search, "Search", "⌘K", false, t, .Palette)
+        v.spacer("b", .Hug, .Fixed(6.0))
+        let open = s.todos.count() { it => !it.done }
+        place(mut v, "home", .LayoutDashboard, "Today", "", s.page == .Home, t, .Go { page: .Home })
+        place(mut v, "projects", .Folder, "Projects", "", s.page == .Projects, t, .Go { page: .Projects })
+        place(mut v, "todos", .ListChecks, "To-dos", if open > 0 { "$open" } else { "" }, s.page == .Todos, t, .Go { page: .Todos })
+        if !narrow {
+            v.row("above", ui.Box { pad: ui.Insets { left: 10.0, right: 0.0, top: 18.0, bottom: 6.0 } }) { mut v => quiet(mut v, "projects", "Active projects", t) }
+            let current = if s.page == .Project && s.open is .Some(o) { sid_of(o.d.project.sid) } else { "" }
+            let shown: u64 = 0
+            for p in s.projects {
+                if p.project.state != .Active || shown >= 9 { continue }
+                shown += 1
+                let sid = sid_of(p.project.sid)
+                let (_, color) = health(p)
+                let bg = if sid == current { hero.ink(t.soft(.Accent, false)) } else { ui.Color.clear() }
+                let row = v.style(ui.Style { bg: .Some(bg), hover_bg: .Some(hero.ink(t.surface_hover())), radius: 10.0 })
+                v.row(sid, ui.Box { gap: 10.0, align: .Center, pad: sides(10.0, 8.0), style: row }) { mut v =>
+                    dot(mut v, "dot", color, t)
+                    hero.text(mut v, "name", short(p.project.name, 21), t, hero.Text { size: 13.5, width: .Fill })
+                }
+                v.on_click(.OpenProject { sid: sid.clone() })
+                v.describe_click_label("Go to ${p.project.name}")
+            }
+        }
+        v.spacer("space", .Fill, .Fill)
+        place(mut v, "shade", if t.is_dark() { .Sun } else { .Moon }, if t.is_dark() { "Light" } else { "Dark" }, "", false, t, .Shade)
+    }
+}

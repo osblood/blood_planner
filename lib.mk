@@ -1,4 +1,4 @@
-# The libraries of blood_lib, version 2. The same file in every Blood repo: change it in blood_lib/scripts.
+# The libraries of blood_lib, version 3. The same file in every Blood repo: change it in blood_lib/scripts.
 # In the Makefile: `include lib.mk`, and `libs` before everything that calls `blood`.
 #   make libs                      with blood_lib as it lies next to this repo; lab clones it when it is not there
 #   make libs LIB_BRANCH=NAME      lab first puts blood_lib on that branch, and brings it up to date
@@ -12,8 +12,8 @@ LIB_BRANCH ?=
 LIB_FORCE  ?=
 LIB_REV    ?=
 export LIB_REV
-# The make of macOS only looks in our PATH when it is told which shell to use.
-SHELL := /bin/bash
+# The make of macOS looks for a plain command in the PATH it began with, unless its shell has an argument.
+SHELL := /usr/bin/env bash
 # A machine without a Clang of its own uses the one of the UI libraries.
 ifeq ($(shell command -v clang),)
 export BLOOD_CC ?= $(HOME)/.local/blood-ui/bin/ui-clang
@@ -40,6 +40,8 @@ endif
 libs: libs-here ## The Blood libraries, from ../blood_lib. LIB_BRANCH=<name> puts it on that branch first
 	@$(BLOOD_LIB)/scripts/setup.sh . quiet
 	@$(BLOOD_LIB)/scripts/use.sh .
+	@# A new checkout does not have the packages of package.lock yet.
+	@[ ! -e package.lock ] || [ target/.fetched -nt package.lock ] || { mkdir -p target && $(HOME)/.local/blood/blood pkg fetch && touch target/.fetched; } || echo "after a change of what the packages need: blood pkg lock"
 
 libs-update: ## The newest blood_lib, with lab
 	@lab repo pull blood_code/blood_lib

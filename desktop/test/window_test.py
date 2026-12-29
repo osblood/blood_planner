@@ -1,0 +1,198 @@
+#!/usr/bin/env python3
+"""The main work in the window, on the real planner of this Hero, in a window that is not on the screen.
+
+    window_test.py PROGRAM [FOLDER]     FOLDER: where pictures go
+
+It makes a project and a to-do whose names start with test_, and takes them away again.
+"""
+import os, re, sys
+
+LIB = os.environ.get("BLOOD_LIB") or os.path.expanduser("~/hero/code/blood_lib")
+sys.path.insert(0, f"{LIB}/testing")
+from blood_ui import Ui
+
+WINDOW, PROJECT, TODO = "test_planner_app", f"test_window_{os.getpid()}", f"test_todo_{os.getpid()}"
+
+
+class Window:
+    def __init__(self, ui, pictures): self.ui, self.pictures, self.n = ui, pictures, 0
+
+    def all(self): return self.ui("ui_elements")
+
+    def find(self, role, label, last=False):
+        """The id and the place of an element whose label starts like this."""
+        hits = re.findall(rf'^(\w+)\s+{role} "(?:" = ")?{re.escape(label)}.*?  at (-?\d+),(-?\d+) size (\d+)x(\d+)', self.all(), re.M)
+        assert hits, f"no {role} {label!r} in\n{self.all()}"
+        return hits[-1 if last else 0]
+
+    def click(self, label, role="button", last=False): self.ui("ui_click", on=self.find(role, label, last)[0])
+
+    def write(self, label, text):
+        self.click(label, "text field")
+        self.ui("ui_type", text=text)
+
+    def sees(self, *texts):
+        for t in texts: assert t in self.all(), f"{t!r} is not in\n{self.all()}"
+
+    def lacks(self, text): assert text not in self.all(), f"{text!r} is still there"
+
+    def picture(self, name):
+        self.n += 1
+        if self.pictures: open(f"{self.pictures}/{self.n:02}_{name}.png", "wb").write(self.ui.picture("ui_screenshot"))
+
+
+def use(w):
+    w.picture("start")
+    # A project: a name is enough, and it has a board.
+    w.click("New project")
+    w.click("Create")
+    w.sees("Give it a name first.")
+    w.write("Name", PROJECT)
+    w.picture("new_project")
+    w.click("Create")
+    w.sees("Backlog", "This week", "Doing", "Review", "Done")
+    # Two cards, one with a step.
+    for title in ("First card", "Second card"):
+        w.click("Card")
+        w.write("What is it about?", title)
+        if title == "First card":
+            w.write("Add a step", "Call them")
+            w.ui("ui_key", keys=["Enter"])
+            w.sees("Remove Call them")
+        w.picture("card")
+        w.click("Create")
+        w.sees(title)
+    # Dragged to another column, and there it stays.
+    _, x, y, wide, high = w.find("button", "First card")
+    _, to, *_ = w.find("text", "Doing")
+    w.ui("ui_drag", x=int(x) + 40, y=int(y) + 30, to_x=int(to) + 60, to_y=int(y) + 30)
+    assert abs(int(w.find("button", "First card")[1]) - int(to)) < 60, "the card is not in Doing"
+    w.picture("board")
+    # Changed.
+    w.click("First card")
+    w.sees("Edit card", "Call them")
+    w.write("What is it about?", " changed")
+    w.ui("ui_key", keys=["ctrl+s"])
+    w.lacks("Edit card")
+    w.sees("First card changed")
+    # The plan: a milestone, and what it needs.
+    w.click("Plan", last=True)
+    w.click("First milestone")
+    w.write("What is it about?", "Open the doors")
+    w.click("Create")
+    w.sees("Open the doors")
+    w.click("Requirement")
+    w.write("What is it about?", "There is a key")
+    w.click("Create")
+    w.sees("There is a key")
+    w.lacks("Not in a milestone")
+    w.picture("plan")
+    # A threat, with a deliverable that answers it, there and back.
+    w.click("SWOT")
+    w.click("Add to threats")
+    w.write("What is it about?", "The street is closed")
+    w.click("Create")
+    w.sees("The street is closed", "Nothing answers it yet", "1 risk has no answer yet")
+    w.click("Attach")
+    w.click("New deliverable for this", "list item")
+    w.sees("Linked with", "T1  The street is closed")
+    w.write("What is it about?", "A way around")
+    w.click("Create")
+    w.lacks("Nothing answers it yet")
+    w.picture("swot")
+    w.click("D1")
+    w.sees("Edit deliverable", "T1  The street is closed")
+    w.click("Cancel")
+    w.sees("Not in a milestone", "A way around")
+    # What is there is found by a few letters: in the list, and in an editor.
+    w.click("SWOT")
+    w.click("Add to strengths")
+    w.write("What is it about?", "A good street")
+    w.click("Create")
+    w.click("Attach to A good street")
+    w.ui("ui_type", text="way ar")
+    w.ui("ui_key", keys=["Enter"])
+    w.sees("Attached")
+    w.click("S1")
+    w.sees("Answered by", "D1  A way around")
+    w.write("Find a deliverable", "key")
+    w.click("R1")
+    w.picture("links")
+    w.click("Save")
+    w.sees("R1  There is a key")
+    # A person, a budget and what was spent.
+    w.click("People")
+    w.click("Person")
+    w.write("Name", "Test Person")
+    w.click("Create")
+    w.sees("Test Person")
+    w.click("Money")
+    w.click("Budget")
+    w.write("Name", "Test budget")
+    w.write("0", "1000")
+    w.click("Create")
+    w.sees("Test budget", "1,000")
+    w.click("Entry", last=True)
+    w.write("What is it about?", "Paint")
+    w.write("0", "250")
+    w.picture("entry")
+    w.click("Create")
+    w.sees("Paint", "250")
+    w.picture("money")
+    # A to-do: added, done, deleted, back, deleted.
+    w.click("To-dos")
+    w.write("What has to be done?", TODO)
+    w.ui("ui_key", keys=["Enter"])
+    w.sees(TODO)
+    w.picture("todos")
+    for _ in range(2):
+        w.click(f"Edit {TODO}") if f'button "Edit {TODO}' in w.all() else w.click(TODO)
+        w.click("Delete")
+        w.click("Delete", last=True)
+        w.sees("is deleted")
+        if _ == 0:
+            w.click("Undo")
+            w.lacks("is deleted")
+            w.sees(TODO)
+    # The look, and the project goes.
+    w.click("Light")
+    w.click("Today")
+    w.picture("light")
+    w.click(PROJECT)
+    w.click("Edit project")
+    w.click("Delete")
+    w.picture("sure")
+    w.click("Delete", last=True)
+    w.lacks(PROJECT)
+    faults = w.ui("ui_check")
+    print(faults)
+
+
+def clean(w):
+    """Takes away what a test that failed left."""
+    if PROJECT in w.all():
+        w.click(PROJECT)
+        w.click("Edit project")
+        w.click("Delete")
+        w.click("Delete", last=True)
+    w.click("To-dos")
+    if TODO in w.all():
+        w.click(TODO)
+        w.click("Delete")
+        w.click("Delete", last=True)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) not in (2, 3): sys.exit(__doc__)
+    with Ui() as ui:
+        print(ui("ui_start", window=WINDOW, command=[os.path.abspath(sys.argv[1])]))
+        w = Window(ui, sys.argv[2] if len(sys.argv) == 3 else "")
+        try: use(w)
+        except BaseException:
+            w.picture("failed")
+            ui("ui_stop", window=WINDOW)
+            ui("ui_start", window=WINDOW, command=[os.path.abspath(sys.argv[1])])
+            clean(w)
+            raise
+        finally: ui("ui_stop", window=WINDOW)
+    print("ok: the planner in its window")

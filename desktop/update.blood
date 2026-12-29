@@ -1,0 +1,508 @@
+/// What happens on each message.
+namespace planner_app
+
+/// What the messages ask of the service. In the window that is the real one, in the tests one in memory.
+pub fn work(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>)
+    needs { planner.board.BoardRows, planner.board.BoardApi, planner.money.MoneyRows, planner.plan.PlanRows, planner.plan.PlanApi, planner.project.ProjectRows, planner.project.ProjectApi, planner.system.SystemApi, planner.todo.TodoRows, planner.todo.TodoApi, planner.track.TrackApi, planner.work.WorkApi }
+    fails { rpcbin.Fault }
+{
+    match msg {
+        .Reload => refresh(mut s)?
+        .Go { page } => { s.page = page; s.held = .None; if page != .Project { s.open = .None }; refresh(mut s)? }
+        .OpenProject { sid } => { enter(mut s, sid)?; s.tab = .Overview }
+        .Show { tab } => s.tab = tab
+        .Tabbed { nav } => { s.tab = TABS[std.num.min(nav.index, TABS.len() - 1)]; if nav.from_key { cmds.focus(nav.target) } }
+        .PickBoard { nav } => { s.board = nav.index; s.first_lane = 0; if nav.from_key { cmds.focus(nav.target) } }
+        .Jump { project, kind, sid } => {
+            enter(mut s, project)?
+            s.tab = match kind { .Some(.Card) => .Board, .Some(.Milestone) => .Plan, .Some(.Requirement) => .Plan, .Some(.Deliverable) => .Plan, .Some(.Swot) => .Swot, .Some(.Member) => .People, .Some(.Entry) => .Money, .Some(.Center) => .Money, _ => .Overview }
+            if kind is .Some(k) { edit(mut s, k, sid, mut cmds) }
+        }
+        .Shade => { s.theme = hero.theme.Theme.skin(if s.theme.is_dark() { .Light } else { .Dark }, s.theme.preset) }
+        .Demo => { let sid = planner.system.SystemApi.system_demo_project()?; refresh(mut s)?; enter(mut s, sid)?; s.tab = .Overview; notify(mut s, "The example is ready", "Look around, and delete it when you are done.", .Success, mut cmds) }
+        .Search { text } => s.search = text.clone()
+        .New { kind, at } => create(mut s, kind, at, mut cmds)
+        .Edit { kind, sid } => edit(mut s, kind, sid, mut cmds)
+        .Close => close(mut s, mut cmds)
+        .Save => store_form(mut s, mut cmds)?
+        .AskDelete => if s.form.take() is .Some(f) { f.deleting = true; s.form = .Some(move f) }
+        .KeepIt => if s.form.take() is .Some(f) { f.deleting = false; s.form = .Some(move f) }
+        .Delete => delete(mut s, mut cmds)?
+        .Quick { text } => s.quick = text.clone()
+        .QuickAdd => {
+            let title = std.text.trim(s.quick)
+            if title == "" { return }
+            let _ = planner.todo.TodoRows.todo_set(planner.todo.Todo { title })?
+            s.quick = ""
+            s.todos = all_todos()?
+        }
+        .Tick { sid } => {
+            for x in s.todos { if sid_of(x.sid) == sid { if x.done { let _ = planner.todo.TodoApi.todo_reopen(sid)? } else { let _ = planner.todo.TodoApi.todo_complete(sid)? } } }
+            s.todos = all_todos()?
+        }
+        .ShowDone => s.show_done = !s.show_done
+        .Undo => {
+            if s.gone.take() is .Some(x) { let _ = planner.todo.TodoRows.todo_set(planner.todo.Todo { sid: .None, ..x })? }
+            s.todos = all_todos()?
+        }
+        .Forget { turn } => if turn == s.turn { s.gone = .None }
+        .Lanes { first } => s.first_lane = first
+        .Drag { sid, event } => drag(mut s, sid, event, mut cmds)?
+        .Shift { sid, by } => shift(mut s, sid, by)?
+        .Palette => palette(mut s, mut cmds)
+        .Attach { item } => find_for(mut s, item, mut cmds)
+        .Command { event } => {
+            let chosen = s.palette.apply(event, mut cmds)
+            if chosen is .Some(i) && s.palette.data.item(i) is .Some(item) { let key = item.key.clone(); command(mut s, key, mut cmds)? }
+        }
+        .Chart { event } => s.chart_state.apply(event)
+        .Dismiss { key } => s.notices.retain { it => it.key != key }
+        other => if s.form.take() is .Some(f) {
+            let label = if other is .Link { item } && s.open is .Some(o) { o.label_of(item.kind, item.sid) } else { "" }
+            fill_in(mut f, other, label, mut cmds); s.form = .Some(move f) }
+    }
+}
+
+/// The messages of the fields of the editor.
+priv fn fill_in(mut f: Form, msg: Msg, label: str, mut cmds: ui.Cmds<Msg>) {
+    match msg {
+        .Title { text } => { f.title = text.clone(); f.error = "" }
+        .Notes { change } => { let _ = f.notes.apply(change) }
+        .Extra { text } => f.extra = text.clone()
+        .Amount { text } => { f.amount = text.clone(); f.error = "" }
+        .Choice { event } => { let _ = f.choice.apply(event, mut cmds) }
+        .Pick { slot, event } => match slot {
+            .Side => { let _ = f.side.apply(event, mut cmds) }
+            .Impact => { let _ = f.impact.apply(event, mut cmds) }
+            .Likelihood => { let _ = f.likelihood.apply(event, mut cmds) }
+            .Stage => { let _ = f.stage.apply(event, mut cmds) }
+        }
+        .Find { text } => f.find = text.clone()
+        .Link { item } => toggle(mut f, item, label)
+        .Owner { event } => { let _ = f.owner.apply(event, mut cmds) }
+        .Dated => f.dated = !f.dated
+        .Due { event } => f.due.apply(event, mut cmds)
+        .Step { index } => if index < f.steps.len() { f.steps[index].done = !f.steps[index].done }
+        .StepText { text } => f.step = text.clone()
+        .StepAdd => add_step(mut f)
+        .StepDrop { index } => f.steps = [f.steps[i].clone() for i in 0..f.steps.len() if i != index]
+        .Flag => f.flag = !f.flag
+        _ => ()
+    }
+}
+
+priv fn toggle(mut f: Form, item: planner.project.ItemRef, label: str) {
+    if (f.links.any() { it => it.item.kind == item.kind && it.item.sid == item.sid }) { f.links = [x.clone() for x in f.links if x.item.kind != item.kind || x.item.sid != item.sid] }
+    else { f.links.push(Linked { item: item.clone(), label: label.clone() }); f.find = "" }
+}
+
+priv fn add_step(mut f: Form) {
+    let text = std.text.trim(f.step)
+    if text != "" { f.steps.push(planner.project.CheckItem { text }); f.step = "" }
+}
+
+/// A line in the corner that goes away by itself.
+pub fn notify(mut s: State, title: str, detail: str, color: hero.core.Color, mut cmds: ui.Cmds<Msg>) {
+    s.notice += 1
+    let key = "notice${s.notice}"
+    if s.notices.len() > 2 { s.notices = [s.notices[1].clone(), s.notices[2].clone()] }
+    s.notices.push(hero.Toast { key: key.clone(), title: title.clone(), detail: detail.clone(), color })
+    cmds.after(std.time.millis(5000), .Dismiss { key })
+}
+
+priv fn refresh(mut s: State) needs { planner.project.ProjectRows, planner.project.ProjectApi, planner.todo.TodoRows, planner.track.TrackApi, planner.work.WorkApi } fails { rpcbin.Fault } {
+    s.projects = all_projects()?
+    s.todos = all_todos()?
+    s.mine = planner.work.WorkApi.work_mine()?
+    let sid = if s.open is .Some(o) { sid_of(o.d.project.sid) } else { "" }
+    if sid != "" { look_at(mut s, sid)? }
+}
+
+/// Reads the project that is open again.
+priv fn look_at(mut s: State, sid: str) needs { planner.project.ProjectApi, planner.track.TrackApi } fails { rpcbin.Fault } {
+    let o = open_project(sid)?
+    let months = [x.month.clone() for x in o.months]
+    s.chart = hero.ChartData.new(move months, [
+        hero.ChartSeries { label: "Planned", values: [x.planned for x in o.months], color: .Some(s.theme.muted), line: true, dashed: true }
+        hero.ChartSeries { label: "Actual", values: [x.actual for x in o.months], color: .Some(s.theme.accent) }
+        hero.ChartSeries { label: "Expected", values: [x.forecast for x in o.months], color: .Some(s.theme.warning), line: true }
+    ], .Compact)
+    s.open = .Some(move o)
+}
+
+priv fn enter(mut s: State, sid: str) needs { planner.project.ProjectApi, planner.track.TrackApi } fails { rpcbin.Fault } {
+    look_at(mut s, sid)?
+    s.page = .Project
+    s.board = 0
+    s.first_lane = 0
+    s.held = .None
+    s.chart_state = hero.ChartState.new()
+}
+
+priv fn close(mut s: State, mut cmds: ui.Cmds<Msg>) { s.form = .None; s.layer.dismiss(mut cmds) }
+
+priv fn blank(s: State, kind: Kind, at: str) -> Form {
+    Form { kind, at: at.clone(), notes: hero.TextAreaState.new(""), choice: hero.PickerState.new([]), owner: people_of(s, ""), due: hero.DatePickerState.single(day_value(s.now + 7 * planner.DAY)) }
+}
+
+priv fn swot_lists(s: State, mut f: Form, x: planner.plan.Swot) {
+    f.side = choose([choice("strength", "Strength: inside, helps"), choice("weakness", "Weakness: inside, hurts"), choice("opportunity", "Opportunity: outside, helps"), choice("threat", "Threat: outside, hurts")], store.word(x.kind))
+    let steps = ["Not weighed", "1  A little", "2  Some", "3  Much", "4  Very much"]
+    f.impact = choose([choice("$i", steps[i]) for i in 0..steps.len()], "${x.impact}")
+    f.likelihood = choose([choice("$i", steps[i]) for i in 0..steps.len()], "${x.likelihood}")
+    f.choice = choose([choice("none", "Not decided"), choice("mitigate", "Mitigate: make it smaller"), choice("accept", "Accept: live with it"), choice("avoid", "Avoid: go around it"), choice("transfer", "Transfer: let another carry it"), choice("build_on", "Build on it"), choice("exploit", "Exploit: make the most of it")], store.word(x.response))
+    f.stage = choose([choice("open", "Open"), choice("handled", "Handled"), choice("closed", "Closed")], store.word(x.state))
+}
+
+priv fn people_of(s: State, member: str) -> hero.PickerState {
+    let list: Vec<hero.Item> = [choice(NOBODY, "Nobody yet")]
+    if s.open is .Some(o) { for m in o.d.members { if m.state != .Left && m.state != .Removed { list.push(choice(sid_of(m.sid), m.name)) } } }
+    choose(move list, member)
+}
+
+priv fn centers_of(s: State, center: str) -> hero.PickerState {
+    let list: Vec<hero.Item> = [choice(NOBODY, "No budget")]
+    if s.open is .Some(o) { for c in o.d.cost_centers { list.push(choice(sid_of(c.sid), c.name)) } }
+    choose(move list, center)
+}
+
+priv fn columns_of(s: State, board: str, column: str) -> hero.PickerState {
+    let list: Vec<hero.Item> = []
+    if s.open is .Some(o) { for b in o.d.boards { if sid_of(b.sid) == board { for k in b.columns { list.push(choice(k.name, k.name)) } } } }
+    let first = if list.len() > 0 { list[0].key.clone() } else { "" }
+    choose(move list, if column == "" { first } else { column.clone() })
+}
+
+priv fn work_states(now: str) -> hero.PickerState { choose([choice("planned", "Planned"), choice("in_progress", "In progress"), choice("done", "Done"), choice("cancelled", "Cancelled")], now) }
+
+priv fn priorities(now: str) -> hero.PickerState { choose([choice("must", "Must have"), choice("should", "Should have"), choice("could", "Could have"), choice("wont", "Not now")], now) }
+
+priv fn roles(now: str) -> hero.PickerState { choose([choice("lead", "Lead"), choice("member", "Member"), choice("viewer", "Viewer")], now) }
+
+priv fn entry_states(now: str) -> hero.PickerState { choose([choice("planned", "Planned"), choice("committed", "Committed"), choice("done", "Done")], now) }
+
+priv fn urgencies(now: str) -> hero.PickerState { choose([choice("low", "Low"), choice("normal", "Normal"), choice("urgent", "Urgent")], now) }
+
+priv fn show(mut s: State, move f: Form, mut cmds: ui.Cmds<Msg>) {
+    s.form = .Some(move f)
+    s.layer.show(ui.Id.none(), first_field(), mut cmds)
+}
+
+/// Everything but a project and a to-do is made in the project that is open.
+priv fn create(mut s: State, kind: Kind, at: str, mut cmds: ui.Cmds<Msg>) {
+    let f = blank(s, kind, at)
+    // Made for something: it is linked with that from the start.
+    if ref_of(at) is .Some(x) && s.open is .Some(o) { f.links = [Linked { item: x.clone(), label: o.label_of(x.kind, x.sid) }] }
+    match kind {
+        .Project => f.amount = "EUR"
+        .Todo => f.choice = urgencies("normal")
+        .Member => { f.choice = roles("member"); f.amount = "20" }
+        .Entry => { f.choice = entry_states("done"); f.owner = centers_of(s, ""); f.dated = true; f.due = hero.DatePickerState.single(day_value(s.now)) }
+        .Center => ()
+        .Swot => swot_lists(s, mut f, planner.plan.Swot { project_sid: "", kind: match at { "weakness" => .Weakness, "opportunity" => .Opportunity, "threat" => .Threat, _ => .Strength }, title: "" })
+        .Requirement => f.choice = priorities("should")
+        .Milestone => { f.choice = work_states("planned"); f.dated = true; f.due = hero.DatePickerState.single(day_value(s.now + 30 * planner.DAY)) }
+        .Deliverable => f.choice = work_states("planned")
+        .Card => {
+            let .Some(o) = s.open else { return }
+            if o.d.boards.len() == 0 { return }
+            f.at = sid_of(o.d.boards[std.num.min(s.board, o.d.boards.len() - 1)].sid)
+            f.choice = columns_of(s, f.at, at)
+        }
+    }
+    show(mut s, move f, mut cmds)
+}
+
+priv fn number(v: f64) -> str { planner.number_text(v) }
+
+priv fn edit(mut s: State, kind: Kind, sid: str, mut cmds: ui.Cmds<Msg>) {
+    if form_of(s, kind, sid) is .Some(f) { show(mut s, move f, mut cmds) }
+}
+
+priv fn form_of(s: State, kind: Kind, sid: str) -> Option<Form> {
+    let f = blank(s, kind, "")
+    f.sid = sid.clone()
+    let due: Option<rpcbin.Time> = .None
+    if kind == .Todo {
+        let .Some(x) = planner.row(s.todos, sid) else { return .None }
+        f.title = x.title.clone()
+        f.notes = hero.TextAreaState.new(x.body.clone())
+        f.choice = urgencies(match x.priority { .Low => "low", .Normal => "normal", .Urgent => "urgent" })
+        due = x.due_at
+    } else {
+        let .Some(o) = s.open else { return .None }
+        match kind {
+            .Project => {
+                let x = o.d.project
+                f.title = x.name.clone()
+                f.notes = hero.TextAreaState.new(x.description.clone())
+                f.extra = x.purpose.statement.clone()
+                f.choice = choose([choice("active", "Active"), choice("paused", "Paused"), choice("closed", "Closed")], match x.state { .Active => "active", .Paused => "paused", .Closed => "closed" })
+            }
+            .Card => {
+                let .Some(x) = planner.row(o.d.cards, sid) else { return .None }
+                f.title = x.title.clone()
+                f.at = x.board_sid.clone()
+                f.notes = hero.TextAreaState.new(x.notes.clone())
+                f.choice = columns_of(s, x.board_sid, x.column)
+                f.owner = people_of(s, x.owner_sid)
+                f.steps = x.checklist.clone()
+                due = x.due
+            }
+            .Milestone => {
+                let .Some(x) = planner.row(o.d.milestones, sid) else { return .None }
+                f.title = x.title.clone()
+                f.notes = hero.TextAreaState.new(x.description.clone())
+                f.choice = work_states(state_key(x.state))
+                f.owner = people_of(s, x.owner_sid)
+                due = x.target_date
+            }
+            .Deliverable => {
+                let .Some(x) = planner.row(o.d.deliverables, sid) else { return .None }
+                f.title = x.title.clone()
+                f.notes = hero.TextAreaState.new(x.description.clone())
+                f.choice = work_states(state_key(x.state))
+                f.owner = people_of(s, x.owner_sid)
+                f.steps = x.checklist.clone()
+                due = x.due
+            }
+            .Requirement => {
+                let .Some(x) = planner.row(o.d.requirements, sid) else { return .None }
+                f.title = x.title.clone()
+                f.notes = hero.TextAreaState.new(x.description.clone())
+                f.choice = priorities(match x.priority { .Must => "must", .Should => "should", .Could => "could", .Wont => "wont" })
+                f.owner = people_of(s, x.owner_sid)
+                f.steps = [planner.project.CheckItem { text: k.text.clone(), done: k.accepted } for k in x.criteria]
+                due = x.due
+            }
+            .Member => {
+                let .Some(x) = planner.row(o.d.members, sid) else { return .None }
+                f.title = x.name.clone()
+                f.notes = hero.TextAreaState.new(x.about.clone())
+                f.extra = x.email.clone()
+                f.amount = number(x.capacity_days)
+                f.choice = roles(match x.role { .Lead => "lead", .Member => "member", .Viewer => "viewer" })
+            }
+            .Entry => {
+                let .Some(x) = planner.row(o.d.entries, sid) else { return .None }
+                f.title = x.title.clone()
+                f.notes = hero.TextAreaState.new(x.note.clone())
+                f.amount = number(x.amount)
+                f.flag = x.kind == .Revenue
+                f.choice = entry_states(match x.state { .Planned => "planned", .Committed => "committed", .Done => "done" })
+                f.owner = centers_of(s, if x.kind == .Cost { x.center_sid.clone() } else { "" })
+                due = .Some(x.date)
+            }
+            .Swot => {
+                let .Some(x) = planner.row(o.d.swots, sid) else { return .None }
+                f.title = x.title.clone()
+                f.notes = hero.TextAreaState.new(x.description.clone())
+                f.extra = x.response_note.clone()
+                f.owner = people_of(s, x.owner_sid)
+                swot_lists(s, mut f, x)
+                due = x.review_by
+            }
+            .Center => {
+                let .Some(x) = planner.row(o.d.cost_centers, sid) else { return .None }
+                f.title = x.name.clone()
+                f.notes = hero.TextAreaState.new(x.description.clone())
+                f.amount = number(x.budget)
+                f.owner = people_of(s, x.owner_sid)
+            }
+            .Todo => ()
+        }
+    }
+    if item_kind(kind) is .Some(own) && s.open is .Some(o) {
+        f.links = o.linked(own, sid)
+        f.had = [x.link.clone() for x in f.links]
+    }
+    if due is .Some(d) { f.dated = true; f.due = hero.DatePickerState.single(day_value(d.secs)) }
+    .Some(move f)
+}
+
+priv fn state_key(x: planner.plan.WorkState) -> str { match x { .Planned => "planned", .InProgress => "in_progress", .Done => "done", .Cancelled => "cancelled" } }
+
+/// The editor stays open with what was typed. What is wrong with the connection is for the window to
+/// solve; the rest stands in the editor.
+priv fn refused(mut s: State, move f: Form, fault: rpcbin.Fault) fails { rpcbin.Fault } {
+    let gone = fault.code == -32053 || fault.code == -32058
+    if !gone { f.error = fault.text.clone() }
+    s.form = .Some(move f)
+    if gone { fail fault.clone() }
+}
+
+priv fn store_form(mut s: State, mut cmds: ui.Cmds<Msg>)
+    needs { planner.board.BoardRows, planner.board.BoardApi, planner.money.MoneyRows, planner.plan.PlanRows, planner.plan.PlanApi, planner.project.ProjectRows, planner.project.ProjectApi, planner.todo.TodoRows, planner.track.TrackApi, planner.work.WorkApi }
+    fails { rpcbin.Fault }
+{
+    let (project, currency) = if s.open is .Some(o) { (sid_of(o.d.project.sid), o.d.project.currency.clone()) } else { ("", "") }
+    let .Some(f) = s.form.take() else { return }
+    // A step that was typed and not added is meant to be there. In a new project that field is the lead.
+    if f.kind != .Project { add_step(mut f) }
+    let (kind, fresh) = (f.kind, f.sid == "")
+    let sid = ""
+    match try save(f, project, currency) { .Ok(x) => sid = x, .Err(fault) => { refused(mut s, move f, fault)?; return } }
+    close(mut s, mut cmds)
+    if kind == .Project && fresh { enter(mut s, sid)?; s.tab = .Board }
+    refresh(mut s)?
+    notify(mut s, if fresh { "Created" } else { "Saved" }, if kind == .Project && fresh { "Your board is ready: add the first card." } else { "" }, .Success, mut cmds)
+}
+
+priv fn delete(mut s: State, mut cmds: ui.Cmds<Msg>)
+    needs { planner.plan.PlanApi, planner.project.ProjectRows, planner.project.ProjectApi, planner.todo.TodoRows, planner.track.TrackApi, planner.work.WorkApi }
+    fails { rpcbin.Fault }
+{
+    let .Some(f) = s.form.take() else { return }
+    f.deleting = false
+    let (kind, sid) = (f.kind, f.sid.clone())
+    let done = try remove(f)
+    if done is .Err(fault) { refused(mut s, move f, fault)?; return }
+    close(mut s, mut cmds)
+    if kind == .Todo {
+        s.gone = planner.row(s.todos, sid)
+        s.turn += 1
+        cmds.after(std.time.millis(8000), .Forget { turn: s.turn })
+    } else { notify(mut s, "Deleted", "", .Default, mut cmds) }
+    if kind == .Project { s.open = .None; s.page = .Projects }
+    refresh(mut s)?
+}
+
+// ---- moving cards
+
+/// The column and the place in it at which a card falls, from where the drag is and where the card was.
+/// All columns have one top, and cards one height, so the place of the card itself says where all else is.
+pub fn target_of(event: ui.DragEvent, lane: u64, place: u64, lanes: u64) -> (u64, f32) {
+    let wide = event.rect.w + LANE_PAD * 2.0 + LANE_GAP
+    let steps = std.f32.floor((event.x - event.rect.x + LANE_PAD) / wide).to_i64()
+    let to = std.num.clamp(lane.to_i64() + steps, 0, lanes.to_i64() - 1).to_u64()
+    (to, event.y - (event.rect.y - place.to_f32() * (CARD_H + CARD_GAP)))
+}
+
+/// The board of a card, the number of its column, and its place there.
+priv fn where_is(o: Open, sid: str) -> Option<(planner.board.Board, u64, u64)> {
+    for b in o.d.boards {
+        for i in 0..b.columns.len() {
+            let list = o.lane(sid_of(b.sid), b.columns[i].name)
+            for k in 0..list.len() { if sid_of(list[k].sid) == sid { return .Some((b.clone(), i, k)) } }
+        }
+    }
+    .None
+}
+
+priv fn drag(mut s: State, sid: str, event: ui.DragEvent, mut cmds: ui.Cmds<Msg>) needs { planner.board.BoardApi, planner.project.ProjectApi, planner.track.TrackApi } fails { rpcbin.Fault } {
+    if event.kind == .Cancel { s.held = .None; return }
+    let .Some(o) = s.open else { return }
+    let .Some((b, lane, place)) = where_is(o, sid) else { return }
+    let (to, y) = target_of(event, lane, place, b.columns.len())
+    if event.kind == .End {
+        if s.held is .None {
+            // It was pressed and not moved: what can be dragged gets no click of its own.
+            edit(mut s, .Card, sid, mut cmds)
+            return
+        }
+        s.held = .None
+        put(mut s, sid, b.columns[to].name, place_at(y, 100000))?
+        return
+    }
+    // A press that trembles is still a press.
+    if s.held is .None && std.f32.abs(event.x - event.start_x) + std.f32.abs(event.y - event.start_y) < 6.0 { return }
+    s.held = .Some(Held { sid: sid.clone(), x: event.rect.x + event.x - event.start_x, y: event.rect.y + event.y - event.start_y, w: event.rect.w, lane: to })
+}
+
+/// To another column from the keyboard.
+priv fn shift(mut s: State, sid: str, by: i64) needs { planner.board.BoardApi, planner.project.ProjectApi, planner.track.TrackApi } fails { rpcbin.Fault } {
+    let .Some(o) = s.open else { return }
+    let .Some((b, lane, _)) = where_is(o, sid) else { return }
+    let to = lane.to_i64() + by
+    if to >= 0 && to < b.columns.len().to_i64() { put(mut s, sid, b.columns[to.to_u64()].name, 100000)? }
+}
+
+/// Puts a card in a column, before the card that is at `place` now.
+pub fn put(mut s: State, sid: str, column: str, place: u64) needs { planner.board.BoardApi, planner.project.ProjectApi, planner.track.TrackApi } fails { rpcbin.Fault } {
+    let .Some(o) = s.open else { return }
+    let .Some(card) = planner.row(o.d.cards, sid) else { return }
+    let list = o.lane(card.board_sid, column)
+    let to = std.num.min(place, list.len())
+    if planner.row(list, sid) is .Some(_) {
+        let was: u64 = 0
+        for i in 0..list.len() { if sid_of(list[i].sid) == sid { was = i } }
+        list = [list[i].clone() for i in 0..list.len() if i != was]
+        if to > was { to -= 1 }
+        if to == was { return }
+    }
+    // `to` is never past the end.
+    list = [if i < to { list[i].clone() } else if i == to { card.clone() } else { list[i - 1].clone() } for i in 0..list.len() + 1]
+    let project = sid_of(o.d.project.sid)
+    arrange(column, list)?
+    look_at(mut s, project)?
+}
+
+// ---- the palette
+
+/// The palette with all that this can be linked with; the first lines make something new for it.
+priv fn find_for(mut s: State, item: planner.project.ItemRef, mut cmds: ui.Cmds<Msg>) {
+    let .Some(o) = s.open else { return }
+    let list: Vec<hero.Item> = []
+    let had = o.linked(item.kind, item.sid)
+    for x in o.linkable(item.kind) {
+        if (had.any() { it => it.item.kind == x.item.kind && it.item.sid == x.item.sid }) { continue }
+        list.push(hero.Item { key: text_of(x.item), label: short(x.label, 56), hint: store.word(x.item.kind), icon: .Some(item_icon(x.item.kind)) })
+    }
+    list.push(hero.Item { key: "make-deliverable", label: "New deliverable for this", icon: .Some(.Plus) })
+    list.push(hero.Item { key: "make-requirement", label: "New requirement for this", icon: .Some(.Plus) })
+    s.palette = hero.PickerState.new(move list)
+    s.attach = .Some(item.clone())
+    s.palette.overlay.show(ui.Id.none(), hero.command_query_id(ui.key("root").child("palette")), mut cmds)
+}
+
+priv fn palette(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    let list: Vec<hero.Item> = [
+        hero.Item { key: "home", label: "Today", icon: .Some(.LayoutDashboard) }
+        hero.Item { key: "projects", label: "All projects", icon: .Some(.Folder) }
+        hero.Item { key: "todos", label: "To-dos", icon: .Some(.ListChecks) }
+        hero.Item { key: "new-project", label: "New project", icon: .Some(.FolderPlus) }
+        hero.Item { key: "new-todo", label: "New to-do", icon: .Some(.CirclePlus) }
+    ]
+    if s.open is .Some(o) {
+        list.push(hero.Item { key: "new-card", label: "New card", icon: .Some(.SquarePen) })
+        list.push(hero.Item { key: "new-milestone", label: "New milestone", icon: .Some(.Flag) })
+        list.push(hero.Item { key: "new-swot", label: "New SWOT item", icon: .Some(.Shield) })
+        for x in o.d.swots { list.push(hero.Item { key: "s:${sid_of(x.sid)}", label: short("${x.code} ${x.title}", 60), icon: .Some(.Shield) }) }
+        for c in o.d.cards { if !c.archived { list.push(hero.Item { key: "c:${sid_of(c.sid)}", label: short("${c.code} ${c.title}", 60), icon: .Some(.SquareCheck) }) } }
+    }
+    for p in s.projects { list.push(hero.Item { key: "p:${sid_of(p.project.sid)}", label: p.project.name.clone(), icon: .Some(.ArrowRight) }) }
+    list.push(hero.Item { key: "shade", label: "Light or dark", icon: .Some(.SunMoon) })
+    s.palette = hero.PickerState.new(move list)
+    s.attach = .None
+    s.palette.overlay.show(ui.Id.none(), hero.command_query_id(ui.key("root").child("palette")), mut cmds)
+}
+
+priv fn command(mut s: State, key: str, mut cmds: ui.Cmds<Msg>) needs { planner.plan.PlanApi, planner.project.ProjectApi, planner.track.TrackApi } fails { rpcbin.Fault } {
+    if s.attach.take() is .Some(item) {
+        if key == "make-deliverable" { create(mut s, .Deliverable, text_of(item), mut cmds); return }
+        if key == "make-requirement" { create(mut s, .Requirement, text_of(item), mut cmds); return }
+        let .Some(o) = s.open else { return }
+        let .Some(other) = ref_of(key) else { return }
+        let (project, name) = (sid_of(o.d.project.sid), o.label_of(other.kind, other.sid))
+        attach(project, item, other)?
+        look_at(mut s, project)?
+        notify(mut s, "Attached", name, .Success, mut cmds)
+        return
+    }
+    let sid = std.text.strip_prefix(key, if key.starts_with("p:") { "p:" } else if key.starts_with("s:") { "s:" } else { "c:" }) ?? ""
+    if key.starts_with("p:") { enter(mut s, sid)?; s.tab = .Overview; return }
+    if key.starts_with("s:") { s.tab = .Swot; edit(mut s, .Swot, sid, mut cmds); return }
+    if key.starts_with("c:") { s.tab = .Board; edit(mut s, .Card, sid, mut cmds); return }
+    match key {
+        "home" => cmds.send(.Go { page: .Home })
+        "projects" => cmds.send(.Go { page: .Projects })
+        "todos" => cmds.send(.Go { page: .Todos })
+        "new-project" => create(mut s, .Project, "", mut cmds)
+        "new-todo" => create(mut s, .Todo, "", mut cmds)
+        "new-card" => create(mut s, .Card, "", mut cmds)
+        "new-swot" => create(mut s, .Swot, "strength", mut cmds)
+        "new-milestone" => create(mut s, .Milestone, "", mut cmds)
+        "shade" => cmds.send(.Shade)
+        _ => ()
+    }
+}

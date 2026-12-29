@@ -7,6 +7,7 @@ same schemas, method ids, answers and stored file as the Rust one, and speaks bi
 make            # shows all it can do
 make check      # what must be good before a push
 make run        # builds it, installs it as blood_planner, and starts it under hero_proc
+make app-run    # the planner in a window, on that server
 make memory     # how much memory it uses, beside the Rust one
 ```
 
@@ -15,6 +16,7 @@ It needs Blood 0.0.25, and `blood_lib` and `blood_oschema` beside this repo. `ma
 | Folder | What it holds |
 |---|---|
 | `server` | the program: `<domain>_live.blood` are the methods, `<domain>_rules.blood` what a row must obey |
+| [desktop](desktop/README.md) | the planner in a window, made with BloodHeroUI |
 | `services/hero_planner` | the contract, copied from hero_planner: schemas, screens and intents. `make contract` copies it again. Do not edit it here |
 | [compatibility_test](compatibility_test/README.md) | Blood and Rust, each way round: the same answers, the same file |
 | [integration_test](integration_test/README.md) | the server under hero_proc, with many writers and a `kill -9` |
