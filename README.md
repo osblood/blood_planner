@@ -11,7 +11,7 @@ make app-run    # the planner in a window, on that server
 make memory     # how much memory it uses, beside the Rust one
 ```
 
-It needs Blood 0.0.26, and `blood_lib` and `blood_oschema` beside this repo. `make setup` installs what is missing.
+It needs Blood 0.0.28, and `blood_lib` and `blood_oschema` beside this repo. `make setup` installs what is missing.
 
 | Folder | What it holds |
 |---|---|

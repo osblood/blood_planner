@@ -35,7 +35,7 @@ app-run: app ## Build it and open it. The server must run: make run
 	@target/hplanner_ui
 
 test-app-harness: app ## Run hostless UI harness & effect tests in staged window workspace
-	@cd target/window-0.0.26 && BLOOD_CC="$(BLOOD_CC)" $(BLOOD) test --guard ui
+	@cd target/window-$$(sed -n 's/.*toolchain: "\([^"]*\)".*/\1/p' workspace.blood) && BLOOD_CC="$(BLOOD_CC)" $(BLOOD) test --guard ui
 
 ui-qa: app ## Capture light and dark Planner QA PNGs and loading strip and validate each PNG
 	@mkdir -p target/snaps
