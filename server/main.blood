@@ -8,8 +8,13 @@ priv const ABOUT: str = "Projects, boards, plans, money and time: hero_planner, 
 /// Whose schemas these are. The rows have this name in the database, so the Rust planner can read the same file.
 pub const CONTRACT: str = "hero_planner"
 
+/// Where the rows of this Hero itself are in Foundry. Every other vault says where it has them: see `foundry_rows`.
+priv const CATEGORY: str = "planner"
+priv const REPO: str = "default"
+
 priv const OWN: str = "
-  --server NAME FILE   run the server here under another name, with another database: for tests
+  --server NAME FILE [REPO]   run the server here under another name, with another database: for tests. It keeps
+                              its rows in Foundry only when you name a repository
 "
 
 /// `COMMIT` is in `stamp.blood`, which `make` writes.
@@ -61,27 +66,37 @@ test "foundry sync calls do not hold a write transaction" {
 }
 
 /// What runs for each call. A call that writes is one transaction: all of it, or nothing.
-priv layer App(methods: Vec<rpcbin.Method>): rpcbin.Handler needs { sql.Db, store.Place, std.sys.Clock, std.sys.Random, std.sys.Fs, std.sys.Net, std.sys.Stdio, std.tasks.Tasks, Router, Home } {
+priv layer App(methods: Vec<rpcbin.Method>): rpcbin.Handler needs { sql.Db, store.Place, std.sys.Clock, std.sys.Random, std.sys.Fs, std.sys.Net, std.sys.Stdio, std.tasks.Tasks, Router, Home, foundry_rows.Shelf, foundry_rows.Vaults, foundry_rows.Main, foundry_rows.Turn, store.Forms } {
     fn run(index: u64, who: rpcbin.SessionInfo, params: Vec<u8>) -> Vec<u8> fails { rpcbin.Fault, rpcbin.Malformed } {
         may_call(methods[index].full, who)?
-        if !in_transaction(methods[index]) { return answer(index, who, params)? }
-        // `guest` writes its log itself, since it knows whose change it is; the to-do lists are of no project.
-        let name = short(methods[index].full)
-        let watched = !name.starts_with("guest/") && !name.starts_with("todo/")
-        try { sql.tx_write() { tx => provide { sql.InTx(tx.id()) } {
-            let seen = if watched { look_before()? } else { [] }
-            let out = answer(index, who, params)?
-            note_writes(seen, "", "")?
-            out
-        } }? } catch {
-            rpcbin.Fault { status, code, text, data } => fail rpcbin.Fault { status, code, text, data },
-            rpcbin.Malformed { what } => fail rpcbin.Malformed { what },
-            e => fail store.broken(e),
-        }
+        in_vault(who)?
+        foundry_rows.enter(who.vid, methods[index].reads)?
+        provide { store.Place.Is(CONTRACT, who.vid) } { carry_out(methods, index, who, params)? }
     }
     fn follow(index: u64, who: rpcbin.SessionInfo, query: rpcbin.Query) -> rpcbin.Follow fails { rpcbin.Fault, rpcbin.Malformed } {
         may_call(methods[index].full, who)?
         rpcbin.no_stream()?
+    }
+}
+
+/// Another vault than that of this Hero itself is only for this Hero and its admins.
+priv fn in_vault(who: rpcbin.SessionInfo) fails { rpcbin.Fault } { if who.vid != 0 { who.require_admin()? } }
+
+/// One call, in the vault that `store.Place` names.
+priv fn carry_out(methods: Vec<rpcbin.Method>, index: u64, who: rpcbin.SessionInfo, params: Vec<u8>) -> Vec<u8> needs { sql.Db, store.Place, std.sys.Clock, std.sys.Random, std.sys.Fs, std.sys.Net, std.sys.Stdio, std.tasks.Tasks, Router, Home } fails { rpcbin.Fault, rpcbin.Malformed } {
+    if !in_transaction(methods[index]) { return answer(index, who, params)? }
+    // `guest` writes its log itself, since it knows whose change it is; the to-do lists are of no project.
+    let name = short(methods[index].full)
+    let watched = !name.starts_with("guest/") && !name.starts_with("todo/")
+    try { sql.tx_write() { tx => provide { sql.InTx(tx.id()) } {
+        let seen = if watched { look_before()? } else { [] }
+        let out = answer(index, who, params)?
+        note_writes(seen, "", "")?
+        out
+    } }? } catch {
+        rpcbin.Fault { status, code, text, data } => fail rpcbin.Fault { status, code, text, data },
+        rpcbin.Malformed { what } => fail rpcbin.Malformed { what },
+        e => fail store.broken(e),
     }
 }
 
@@ -112,7 +127,7 @@ priv fn open_all() needs { sql.Db, store.Place, std.sys.Clock, std.sys.Stdio } f
 }
 
 priv fn serve(server: rpcbin.Server, watch: std.sys.SignalWatcher) -> u8
-    needs { sql.Db, store.Place, Router, Home, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.Signals, std.tasks.Tasks }
+    needs { sql.Db, store.Place, Router, Home, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.Signals, std.tasks.Tasks, foundry_rows.Shelf, foundry_rows.Vaults, foundry_rows.Main, foundry_rows.Turn, store.Forms }
 {
     let bus = rpcbin.Bus.new()
     defer rpcbin.Bus.close(move bus)
@@ -121,15 +136,17 @@ priv fn serve(server: rpcbin.Server, watch: std.sys.SignalWatcher) -> u8
 
 /// The server, with the tasks that bring its rows to the disk, and to other Heroes.
 priv fn run(server: rpcbin.Server) -> u8
-    needs { sql.Db, sql.sqlite.Sqlite, store.Place, Router, Home, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.Signals, std.tasks.Tasks }
+    needs { sql.Db, sql.sqlite.Sqlite, store.Place, Router, Home, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.Signals, std.tasks.Tasks, foundry_rows.Shelf, foundry_rows.Vaults, foundry_rows.Main, foundry_rows.Turn, store.Forms }
     fails { std.sys.IoError }
 {
     let watch = rpcbin.stop_signals()?
     let code: u8 = scope {
         let disk = fork { store.keep_on_disk() }
+        let rows = fork { provide { foundry_rows.Told.Nobody } { foundry_rows.keep() } }
         let sharing = fork { keep_sharing() }
         let code = serve(server, watch)
         std.tasks.Task.cancel(move sharing)
+        std.tasks.Task.cancel(move rows)
         std.tasks.Task.cancel(move disk)
         code
     }
@@ -138,14 +155,15 @@ priv fn run(server: rpcbin.Server) -> u8
 }
 
 /// `--server`: opens the rows and serves until it is told to stop.
-priv fn serve_as(name: str, file: str, about: command_line.About) -> u8
+priv fn serve_as(name: str, file: str, repo: str, about: command_line.About) -> u8
     needs { std.sys.Env, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.Signals, std.tasks.Tasks }
 {
     let server = rpcbin.Server { path: rpcbin.socket_of(name), router: rpcbin.router(), service: name.clone(), version: VERSION, commit: about.commit_bytes(), methods: rpc_methods(name), carried: about.carried.clone() }
     try {
-        provide { sql.sqlite.Open(file, readers: 4), store.Place.Is(CONTRACT, 0), Router.At(rpcbin.router()), Home.At(data_folder()) } {
+        provide { sql.sqlite.Open(file, readers: 4), store.Place.Is(CONTRACT, 0), Forms.All, foundry_rows.Main.At(repo, "_osis/$CATEGORY/system"), foundry_rows.Turn.On(std.sync.Atomic.new<bool>(false)), foundry_rows.Shelf.Live(rpcbin.router(), name), foundry_rows.Vaults.Live(rpcbin.router(), name, CATEGORY), Router.At(rpcbin.router()), Home.At(data_folder()) } {
             store.make_tables()?
             open_all()?
+            foundry_rows.prepare()?
             run(server)?
         }
     } catch {
@@ -171,7 +189,7 @@ pub fn run_main() -> u8 needs { std.sys.Host, std.tasks.Tasks, Inside, Allocator
     let about = about(carried())
     // First the standard commands: none of them makes a file.
     if command_line.standard(about, args) is .Some(code) { return code }
-    if args[0] != "--server" || args.len() == 2 || args.len() > 3 { return command_line.wrong_command(NAME) }
+    if args[0] != "--server" || args.len() == 2 || args.len() > 4 { return command_line.wrong_command(NAME) }
     keep_little()
-    if args.len() == 3 { serve_as(args[1], args[2], about) } else { serve_as(NAME, usual_file(), about) }
+    if args.len() > 2 { serve_as(args[1], args[2], if args.len() == 4 { args[3].clone() } else { "" }, about) } else { serve_as(NAME, usual_file(), REPO, about) }
 }

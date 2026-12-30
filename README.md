@@ -25,6 +25,8 @@ It needs Blood 0.0.26, and `blood_lib` and `blood_oschema` beside this repo. `ma
 
 All methods of hero_planner are written.
 
+**Where the rows are:** in Foundry, in `default/_osis/planner/system`; SQLite is the working copy. Another vault has its own rows, and only this Hero and its admins may use it. Sharing with others works in the main vault only.
+
 **Other services it asks:** Foundry, for the repositories behind a link (only read, at most 4 seconds for a question; when
 it is down a link is *not reachable*), and `hero_doc_generator`, for a report as PDF, DOCX and ebook. Reports stand in
 `~/hero/var/blood_planner/reports/`. The Rust planner asks for the three formats one by one, and the generator of today
