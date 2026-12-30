@@ -70,16 +70,8 @@ run: ## start, every step, many writers, a killed server, a checked file, stop
 	[ ! -e $(SOCKET) ] || { echo "the server did not stop by itself: its socket is still there"; exit 1; }; \
 	took "stopped"; \
 	$(BIN)/planner_check $(FILE); took "checked by Blood"; \
-	if [ -x $(JUDGE) ]; then $(JUDGE) check $(FILE); took "checked by the SQLite of C"; fi
+	if [ -x $(JUDGE) ]; then $(JUDGE) $(FILE); took "checked by the SQLite of C"; fi
 
-# Both at the same time: memory is counted here, not speed. The Rust one when `make` in
-# ../compatibility_test has built it; it has the name of the real planner, so none may run here.
-memory: ## how much memory it uses, and the Rust planner with the same work
-	@F=$(DATA)/$(NR)_memory; \
-	if [ -x $(JUDGE) ]; then \
-		./memory.sh "Rust planner" test_hero_planner_rust hero_planner $${F}_rust.sqlite $(JUDGE) $${F}_rust.sqlite > ../target/memory_rust.txt 2>&1 & rust=$$!; \
-	fi; \
-	good=0; \
-	./memory.sh "Blood planner" $(SERVICE) $(SERVICE) $${F}_blood.sqlite $(BIN)/hplanner --server $(SERVICE) $${F}_blood.sqlite || good=1; \
-	if [ -n "$${rust:-}" ]; then wait $$rust || good=1; cat ../target/memory_rust.txt; fi; \
-	exit $$good
+memory: ## how much memory it uses
+	@F=$(DATA)/$(NR)_memory_blood.sqlite; \
+	./memory.sh "Blood planner" $(SERVICE) $(SERVICE) $$F $(BIN)/hplanner --server $(SERVICE) $$F

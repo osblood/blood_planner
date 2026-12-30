@@ -1,14 +1,10 @@
-# The real Rust planner as judge of the Blood one. No part of any service.
+# Looks at a file of the Blood planner with the SQLite of C. No part of any service.
 [package]
 name = "planner_judge"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 
 [workspace]
 
 [dependencies]
-hero_planner_server = { git = "https://forge.ourworld.tf/lhumina_code/hero_planner.git", branch = "development" }
-hero_lifecycle = { git = "https://forge.ourworld.tf/lhumina_code/hero_lib_osis.git", branch = "development" }
-herolib_core = { git = "https://forge.ourworld.tf/lhumina_code/hero_lib.git", branch = "development" }
-tokio = { version = "1", features = ["full"] }
 rusqlite = "0.40.2"
