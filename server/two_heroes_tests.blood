@@ -26,7 +26,7 @@ service AnnDoes {
 priv fn anns() -> str needs { sql.Db, store.Place } fails { rpcbin.Fault } { store.all<planner.share.Share>()?[0].project_sid.clone() }
 priv fn bobs_row() -> planner.project.Member needs { sql.Db, store.Place } fails { rpcbin.Fault } { let all = [m.clone() for m in store.all<planner.project.Member>()? if m.address.len() > 0]; all[0].clone() }
 
-layer AnnDoes.Live: AnnDoes needs { sql.Db, store.Place, std.sys.Clock, std.sys.Random } {
+layer AnnDoes.Live: AnnDoes needs { sql.Db, store.Place, std.sys.Clock, std.sys.Random, std.sys.Net, std.tasks.Tasks, Router } {
     fn invites_bob(role: planner.project.MemberRole) -> (str, str) fails { rpcbin.Fault } {
         provide { rpcbin.Caller.Is(calls("", "ann")) } {
             let p = sid_of(provide { planner.project.ProjectApi.Live } { planner.project.ProjectApi.project_create(planner.project.ProjectCreateReq { name: "Shop", lead: planner.project.MemberSpec { name: "Ann" } })? })
@@ -73,7 +73,7 @@ priv fn said(r: Result<str, rpcbin.Fault>) -> str { match r { .Ok(_) => "", .Err
 priv fn titled(all: Vec<planner.plan.Milestone>, title: str) -> planner.plan.Milestone { all.find({ m => m.title == title }) ?? planner.plan.Milestone { project_sid: "", owner_sid: "", title: "there is no $title" } }
 
 test "a copy has all rows under sids of its own, and edits go both ways" {
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Capture, sql.sqlite.Memory, store.Place.Is(CONTRACT, 0) } {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Capture, std.sys.Net.Live, std.tasks.PoolTasks, Router.At(rpcbin.Peer { r#service: "hero_router", path: "", session: [] }), sql.sqlite.Memory, store.Place.Is(CONTRACT, 0) } {
         open_test()?
         provide { AnnDoes.Live, rpcbin.Caller.Is(calls(BOB, "bob")), Friends.All("Bob"), planner.guest.GuestApi.Live } { both_ways()? }
     }
@@ -142,7 +142,7 @@ priv fn both_ways() needs { std.sys.Clock, std.sys.Random, std.sys.Stdio, planne
 }
 
 test "what still waits stays on top, and what the owner refuses is put back with the reason" {
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Capture, sql.sqlite.Memory, store.Place.Is(CONTRACT, 0) } {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Capture, std.sys.Net.Live, std.tasks.PoolTasks, Router.At(rpcbin.Peer { r#service: "hero_router", path: "", session: [] }), sql.sqlite.Memory, store.Place.Is(CONTRACT, 0) } {
         open_test()?
         provide { AnnDoes.Live, rpcbin.Caller.Is(calls(BOB, "")), Friends.All("Bob"), planner.guest.GuestApi.Live } { on_top()? }
     }
@@ -215,7 +215,7 @@ priv fn on_top() needs { std.sys.Clock, std.sys.Random, std.sys.Stdio, planner.g
 }
 
 test "who has no part in a project learns nothing, and who was removed only that" {
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Capture, sql.sqlite.Memory, store.Place.Is(CONTRACT, 0) } {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Capture, std.sys.Net.Live, std.tasks.PoolTasks, Router.At(rpcbin.Peer { r#service: "hero_router", path: "", session: [] }), sql.sqlite.Memory, store.Place.Is(CONTRACT, 0) } {
         open_test()?
         provide { AnnDoes.Live } {
             let (project, _) = AnnDoes.invites_bob(.Member)?

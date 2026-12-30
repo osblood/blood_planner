@@ -1,7 +1,10 @@
 /// What the domain `project` does. This file is yours: `oschema` made it once, and never writes it again.
 namespace planner.project
 
-pub layer ProjectApi.Live: ProjectApi needs { sql.Db, store.Place, std.sys.Clock, rpcbin.Caller } {
+priv const FOUNDRY_SERVICE: str = "blood_foundry"
+priv const FOUNDRY_MILLIS: i64 = 8000
+
+pub layer ProjectApi.Live: ProjectApi needs { sql.Db, store.Place, std.sys.Clock, std.sys.Net, std.tasks.Tasks, rpcbin.Caller, planner.Router } {
     fn project_whoami() -> Whoami fails { rpcbin.Fault } { Whoami { key: planner.peer(), is_box: rpcbin.Caller.who().box } }
     fn project_create(req: ProjectCreateReq) -> Project fails { rpcbin.Fault } {
         let name = std.text.trim(req.name)
@@ -41,30 +44,51 @@ pub layer ProjectApi.Live: ProjectApi needs { sql.Db, store.Place, std.sys.Clock
         planner.write_copy(d, name, false)?
     }
     fn project_export_flow(project_sid: str) -> str fails { rpcbin.Fault } {
-        let d = planner.load(project_sid)?
-        let raw = std.json.encode(d)
-        let pretty = std.json.format_pretty(raw) catch { std.json.Bad { .. } => raw }
-        let fence = safe_fence(pretty)
-        let counts_parts: Vec<str> = []
-        for (k, n) in d.counts() { if n > 0 { counts_parts.push("$k=$n") } }
-        let summary = if counts_parts.len() > 0 { std.text.join(counts_parts, ", ") } else { "empty" }
-        let slug = flow_slug(d.project.name)
-        let title = std.json.encode(d.project.name)
-        let out = std.bytes.Bytes.new()
-        out.push_str("# Rebuilds project ${d.project.name} in hero_planner. Written by hero_planner with project_export_flow.\n")
-        out.push_str("# Contents: $summary\n")
-        out.push_str("flow $slug $title\nfolder hero_planner\non_failure fail_fast\nlimits parallel 1\n\n")
-        out.push_str("# Optional new name; empty keeps the exported name\ninput name: string = \"\"\n\n")
-        out.push_str("snapshot = ${fence}json\n$pretty\n$fence\n\n")
-        out.push_str("project = hero_planner.project.project_import(req={json=snapshot, name=name})\n\noutput project\n")
-        out.to_str() ?? ""
+        build_flow(project_sid)?.0
     }
     fn project_import_flow(req: FlowImportReq) -> Project fails { rpcbin.Fault } {
-        let json = extract_flow_json(req.hflow)?
+        import_flow_text(req.hflow, req.name)?
+    }
+    fn project_foundry_push(req: FoundryPushReq) -> FoundryPushResult fails { rpcbin.Fault } {
+        let project_sid = std.text.trim(req.project_sid)
+        if store.is_blank(project_sid) { fail store.refused("project_sid must not be blank") }
+        let repo_name = std.text.trim(req.repo_name)
+        if store.is_blank(repo_name) { fail store.refused("repo_name must not be blank") }
+        let (hflow, slug) = build_flow(project_sid)?
+        let raw_path = std.text.trim(req.path)
+        let path = if raw_path.len() == 0 { "planner/$slug.hflow" } else { raw_path }
+        let raw_branch = std.text.trim(req.branch)
+        let branch = if raw_branch.len() == 0 { "trunk" } else { raw_branch }
+        let wr = foundry_write(repo_name, branch, path, hflow)?
+        FoundryPushResult {
+            repo_name,
+            branch,
+            path: wr.path,
+            commit: wr.commit,
+            size: wr.size,
+        }
+    }
+    fn project_foundry_pull(req: FoundryPullReq) -> Project fails { rpcbin.Fault } {
+        let repo_name = std.text.trim(req.repo_name)
+        if store.is_blank(repo_name) { fail store.refused("repo_name must not be blank") }
+        let path = std.text.trim(req.path)
+        if store.is_blank(path) { fail store.refused("path must not be blank") }
+        let raw_branch = std.text.trim(req.branch)
+        let branch = if raw_branch.len() == 0 { "trunk" } else { raw_branch }
+        let hflow = foundry_read(repo_name, branch, path)?
+        let json = extract_flow_json(hflow)?
         let d = planner.read_export(json)?
-        let name = std.text.trim(req.name)
-        if store.is_blank(name) { name = planner.free_name(if store.is_blank(d.project.name) { "Imported project" } else { d.project.name.clone() })? }
-        planner.write_copy(d, name, false)?
+        let raw_name = req.name.clone()
+        try {
+            sql.tx_write() { tx => provide { sql.InTx(tx.id()) } {
+                let name = std.text.trim(raw_name)
+                if store.is_blank(name) { name = planner.free_name(if store.is_blank(d.project.name) { "Imported project" } else { d.project.name.clone() })? }
+                planner.write_copy(d, name, false)?
+            } }?
+        } catch {
+            rpcbin.Fault { status, code, text, data } => fail rpcbin.Fault { status, code, text, data },
+            e => fail store.broken(e),
+        }
     }
     fn project_code_next(req: CodeNextReq) -> str fails { rpcbin.Fault } {
         let prefix = std.text.upper(std.text.trim(req.prefix))
@@ -188,6 +212,76 @@ priv fn extract_flow_json(hflow: str) -> str fails { rpcbin.Fault } {
         }
     }
     fail store.refused("hflow: missing fenced snapshot json block")
+}
+
+priv fn build_flow(project_sid: str) -> (str, str) needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    let d = planner.load(project_sid)?
+    let raw = std.json.encode(d)
+    let pretty = std.json.format_pretty(raw) catch { std.json.Bad { .. } => raw }
+    let fence = safe_fence(pretty)
+    let counts_parts: Vec<str> = []
+    for (k, n) in d.counts() { if n > 0 { counts_parts.push("$k=$n") } }
+    let summary = if counts_parts.len() > 0 { std.text.join(counts_parts, ", ") } else { "empty" }
+    let slug = flow_slug(d.project.name)
+    let title = std.json.encode(d.project.name)
+    let out = std.bytes.Bytes.new()
+    out.push_str("# Rebuilds project ${d.project.name} in hero_planner. Written by hero_planner with project_export_flow.\n")
+    out.push_str("# Contents: $summary\n")
+    out.push_str("flow $slug $title\nfolder hero_planner\non_failure fail_fast\nlimits parallel 1\n\n")
+    out.push_str("# Optional new name; empty keeps the exported name\ninput name: string = \"\"\n\n")
+    out.push_str("snapshot = ${fence}json\n$pretty\n$fence\n\n")
+    out.push_str("project = hero_planner.project.project_import(req={json=snapshot, name=name})\n\noutput project\n")
+    (out.to_str() ?? "", slug)
+}
+
+priv fn import_flow_text(hflow: str, raw_name: str) -> Project needs { sql.Db, store.Place, std.sys.Clock, rpcbin.Caller } fails { rpcbin.Fault } {
+    let json = extract_flow_json(hflow)?
+    let d = planner.read_export(json)?
+    let name = std.text.trim(raw_name)
+    if store.is_blank(name) { name = planner.free_name(if store.is_blank(d.project.name) { "Imported project" } else { d.project.name.clone() })? }
+    planner.write_copy(d, name, false)?
+}
+
+priv fn foundry_write(repo_name: str, branch: str, path: str, hflow: str) -> planner.foundry.WriteResult needs { std.sys.Net, std.tasks.Tasks, planner.Router } fails { rpcbin.Fault } {
+    let f = planner.open_at(FOUNDRY_SERVICE, "")?
+    defer { planner.close_at(f) }
+    try {
+        with_timeout(std.time.millis(FOUNDRY_MILLIS)) {
+            provide { planner.foundry.Repo.Remote(f) } {
+                planner.foundry.Repo.repo_write_file(planner.foundry.WriteFileInput {
+                    repo_name: repo_name.clone(),
+                    branch: branch.clone(),
+                    path: path.clone(),
+                    content: hflow.clone(),
+                    encoding: .Utf8,
+                })?
+            }
+        }
+    } catch {
+        std.tasks.Timeout => fail planner.late("Foundry"),
+        rpcbin.Fault { status, code, text, data } => fail rpcbin.Fault { status, code, text, data },
+    }
+}
+
+priv fn foundry_read(repo_name: str, branch: str, path: str) -> str needs { std.sys.Net, std.tasks.Tasks, planner.Router } fails { rpcbin.Fault } {
+    let f = planner.open_at(FOUNDRY_SERVICE, "")?
+    defer { planner.close_at(f) }
+    let file = try {
+        with_timeout(std.time.millis(FOUNDRY_MILLIS)) {
+            provide { planner.foundry.Repo.Remote(f) } {
+                planner.foundry.Repo.repo_read_file(planner.foundry.ReadFileInput {
+                    repo_name: repo_name.clone(),
+                    branch: branch.clone(),
+                    path: path.clone(),
+                })?
+            }
+        }
+    } catch {
+        std.tasks.Timeout => fail planner.late("Foundry"),
+        rpcbin.Fault { status, code, text, data } => fail rpcbin.Fault { status, code, text, data },
+    }
+    let .Some(text) = file.content else { fail store.refused("`$path` in `$repo_name` is binary") }
+    text
 }
 
 priv fn session(sid: str) -> FocusSession needs { sql.Db, store.Place } fails { rpcbin.Fault } {

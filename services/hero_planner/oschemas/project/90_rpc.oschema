@@ -72,6 +72,28 @@ FlowImportReq = {
   name:  str  # ""=keep the exported name
 }
 
+FoundryPushReq = {
+  project_sid: str
+  repo_name:   str
+  path:        str # ""=planner/<slug>.hflow
+  branch:      str # ""=trunk
+}
+
+FoundryPushResult = {
+  repo_name: str
+  branch:    str
+  path:      str
+  commit:    str
+  size:      u64
+}
+
+FoundryPullReq = {
+  repo_name: str
+  path:      str
+  branch:    str # ""=trunk
+  name:      str # ""=keep the exported name
+}
+
 service ProjectService {
   version:     "0.2.0"
   description: "Projects, their people, purpose, focus and decisions; codes, export and import."
@@ -84,6 +106,8 @@ service ProjectService {
   project_import(req: ImportReq)         -> Project  # creates a new project from a project_export JSON snapshot
   project_export_flow(project_sid: str)  -> str      @readonly # serializes the project as a self-contained .hflow flow calling project_import
   project_import_flow(req: FlowImportReq) -> Project # imports a project from a project_export_flow .hflow document
+  project_foundry_push(req: FoundryPushReq) -> FoundryPushResult # exports a project as .hflow and commits it to a Foundry repository
+  project_foundry_pull(req: FoundryPullReq) -> Project # reads a .hflow file from a Foundry repository and imports it as a project
   project_code_next(req: CodeNextReq)    -> str      # M3, R14, D2, C88, T4; never reused
 
   purpose_review(req: PurposeReviewReq)  -> Decision # marks purpose as reviewed by the given members and logs a decision

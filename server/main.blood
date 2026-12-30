@@ -21,7 +21,7 @@ priv fn short(full: str) -> str { let parts = full.split("/"); if parts.len() ==
 /// Whether a call may keep a transaction open. Not while it waits for another service: nobody could write until then.
 priv fn in_transaction(m: rpcbin.Method) -> bool {
     if m.reads { return false }
-    match short(m.full) { "report/report_build" | "share/share_invite" | "share/share_join" | "guest/invite_put" => false, _ => true }
+    match short(m.full) { "report/report_build" | "share/share_invite" | "share/share_join" | "guest/invite_put" | "project/project_foundry_push" | "project/project_foundry_pull" => false, _ => true }
 }
 
 /// Rows of sharing: only the methods of `share` and `guest` write them.
@@ -46,6 +46,18 @@ test "another Hero only gets to the domain guest" {
         if (try { may_call(m.full, hero)?; false } catch { rpcbin.Fault { .. } => true }) { shut += 1 }
     }
     assert shut == 2 * CLOSED.len()
+}
+
+test "foundry sync calls do not hold a write transaction" {
+    let seen: u64 = 0
+    for m in rpc_methods(NAME) {
+        let s = short(m.full)
+        if s == "project/project_foundry_push" || s == "project/project_foundry_pull" {
+            assert !in_transaction(m)
+            seen += 1
+        }
+    }
+    assert seen == 2
 }
 
 /// What runs for each call. A call that writes is one transaction: all of it, or nothing.

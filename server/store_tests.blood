@@ -90,7 +90,7 @@ test "a row that cannot be read does not keep the others out of the index" {
 }
 
 test "project_export_flow and project_import_flow round-trip a project losslessly" {
-    provide { std.sys.Clock.Live, std.sys.Stdio.Capture, sql.sqlite.Memory, store.Place.Is(CONTRACT, 0), rpcbin.Caller.Is(rpcbin.SessionInfo { rpc_session: rpcbin.Bin { bytes: [] }, box: true, ends_at: at(0) }), planner.project.ProjectApi.Live } {
+    provide { std.sys.Clock.Live, std.sys.Stdio.Capture, std.sys.Net.Live, std.tasks.PoolTasks, Router.At(rpcbin.Peer { r#service: "hero_router", path: "", session: [] }), sql.sqlite.Memory, store.Place.Is(CONTRACT, 0), rpcbin.Caller.Is(rpcbin.SessionInfo { rpc_session: rpcbin.Bin { bytes: [] }, box: true, ends_at: at(0) }), planner.project.ProjectApi.Live } {
         store.make_tables()?
         let p = planner.project.ProjectApi.project_create(planner.project.ProjectCreateReq {
             name: "Alpha Plan", description: "Step 1 HFlow test", currency: "EUR",
@@ -110,5 +110,19 @@ test "project_export_flow and project_import_flow round-trip a project losslessl
         assert d.members.len() == 1 && d.milestones.len() == 1 && d.milestones[0].title == "Ship HFlow" && d.boards.len() == 1
         let bad = try { let _ = planner.project.ProjectApi.project_import_flow(planner.project.FlowImportReq { hflow: "not a flow", name: "" })?; false } catch { rpcbin.Fault { .. } => true }
         assert bad
+    }
+}
+
+test "project_foundry_push and project_foundry_pull validate required fields" {
+    provide { std.sys.Clock.Live, std.sys.Stdio.Capture, std.sys.Net.Live, std.tasks.PoolTasks, Router.At(rpcbin.Peer { r#service: "hero_router", path: "", session: [] }), sql.sqlite.Memory, store.Place.Is(CONTRACT, 0), rpcbin.Caller.Is(rpcbin.SessionInfo { rpc_session: rpcbin.Bin { bytes: [] }, box: true, ends_at: at(0) }), planner.project.ProjectApi.Live } {
+        store.make_tables()?
+        let no_sid = try { let _ = planner.project.ProjectApi.project_foundry_push(planner.project.FoundryPushReq { project_sid: " ", repo_name: "r", path: "", branch: "" })?; false } catch { rpcbin.Fault { text, .. } => text.contains("project_sid") }
+        assert no_sid
+        let no_repo = try { let _ = planner.project.ProjectApi.project_foundry_push(planner.project.FoundryPushReq { project_sid: "abc", repo_name: " ", path: "", branch: "" })?; false } catch { rpcbin.Fault { text, .. } => text.contains("repo_name") }
+        assert no_repo
+        let pull_no_repo = try { let _ = planner.project.ProjectApi.project_foundry_pull(planner.project.FoundryPullReq { repo_name: "", path: "p.hflow", branch: "", name: "" })?; false } catch { rpcbin.Fault { text, .. } => text.contains("repo_name") }
+        assert pull_no_repo
+        let pull_no_path = try { let _ = planner.project.ProjectApi.project_foundry_pull(planner.project.FoundryPullReq { repo_name: "r", path: " ", branch: "", name: "" })?; false } catch { rpcbin.Fault { text, .. } => text.contains("path") }
+        assert pull_no_path
     }
 }
