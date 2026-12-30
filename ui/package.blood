@@ -12,6 +12,8 @@ Package {
         Dep { name: "hero.core" }
         Dep { name: "hero.theme" }
         Dep { name: "hero" }
+        Dep { name: "hero.scene" }
+        Dep { name: "hero.capture", allow_ffi: true, caps: [.Env, .Fs, .Process, .Stdio] }
         Dep { name: "rpcbin" }
         Dep { name: "command_line" }
         Dep { name: "ui_debug" }

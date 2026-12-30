@@ -34,7 +34,16 @@ priv fn step(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys.Net
 
 pub fn main() -> u8 {
     provide { std.sys.Host, ui.WindowHost, std.tasks.PoolTasks } {
-        if command_line.standard(command_line.About { name: "hplanner_ui", version: "0.1.0", line: "Projects, boards, plans, money and to-dos of the planner of this Hero", serves: false, window: true }, std.os.args()) is .Some(code) { return code }
+        let args = std.os.args()
+        if wants_capture(args.view_of()) {
+            return hero.capture.command_themed<State, Msg>(
+                "Planner",
+                PLANNER_SCENES,
+                { _ => hero.capture.Size { width: 1240, height: 820 } },
+                { s => .Some(s.theme.is_dark()) },
+            ) { o => planner_scene(o) }
+        }
+        if command_line.standard(command_line.About { name: "hplanner_ui", version: "0.1.0", line: "Projects, boards, plans, money and to-dos of the planner of this Hero", serves: false, window: true }, args) is .Some(code) { return code }
         let s = State.new(std.sys.Env.var("PLANNER_SERVICE") ?? "blood_planner", true)
         s.socket = rpcbin.socket_of(s.service)
         s.router = rpcbin.router()

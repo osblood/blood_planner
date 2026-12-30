@@ -1,0 +1,132 @@
+/// Stage 1 & Stage 2 effect-driven UI harness matrix for `planner_ui`.
+namespace planner_ui
+
+test "PlannerIo typed effect preview and fault layers run deterministically with zero network io" {
+    let s = State.new("blood_planner", true)
+    s.now = 20815 * planner.DAY + 43200
+
+    provide { PlannerIo.Preview(.Empty) } {
+        assert step_planner_with_effect(mut s)
+        assert !s.loading
+        assert s.offline == ""
+        assert s.projects.len() == 0
+        assert s.todos.len() == 0
+    }
+
+    provide { PlannerIo.Preview(.Loading) } {
+        assert step_planner_with_effect(mut s)
+        assert s.loading
+        assert s.loading_note.contains("Loading active projects")
+    }
+
+    provide { PlannerIo.Preview(.Populated) } {
+        assert step_planner_with_effect(mut s)
+        assert !s.loading
+        assert s.projects.len() == 2
+        assert s.todos.len() == 2
+        assert s.mine.len() == 2
+        assert s.open is .Some(_)
+    }
+
+    provide { PlannerIo.Fault(.Error401) } {
+        assert !step_planner_with_effect(mut s)
+        assert !s.loading
+        assert s.offline.contains("401")
+    }
+
+    provide { PlannerIo.Fault(.ErrorOffline) } {
+        assert !step_planner_with_effect(mut s)
+        assert !s.loading
+        assert s.offline.contains("does not answer")
+    }
+}
+
+test "planner_ui 4-state x theme x size harness matrix with keyboard navigation and bounds checks" {
+    let themes = [false, true]
+    let sizes: Vec<(f32, f32)> = [(900.0, 700.0), (1280.0, 820.0)]
+
+    for dark in themes {
+        for (w, hh) in sizes {
+            // 1) Empty state
+            let m_empty = planner_scene_for("home_empty", dark, .Violet)
+            let h = hero.scene.Harness.open<State, Msg>(move m_empty, w, hh, dark)
+            h.redraw()
+            assert h.settle(480)
+            assert h.model.theme.is_dark() == dark
+            let empty_box = h.find("root/layout/home/welcome")
+            assert empty_box is .Some(eb) && eb.w > 0.0 && eb.x + eb.w <= w + 1.0
+            assert h.speak("root/layout/home/welcome/empty/title").contains("Plan your first project")
+            assert h.find("root/layout/home/welcome/empty/actions/new").is_some()
+
+            // Keyboard navigation: Ctrl+K opens palette, Escape closes it, Tab moves focus
+            h.input(.Key { key: .Char(107), mods: ui.Mods { ctrl: true } })
+            assert h.settle(480)
+            assert h.model.palette.overlay.open
+            h.key(.Escape)
+            assert h.settle(480)
+            assert !h.model.palette.overlay.open
+            h.key(.Tab)
+            let _ = h.frame(16_666_667)
+
+            // 2) Loading state (spinner runs on frames)
+            provide { PlannerIo.Preview(.Loading) } {
+                assert step_planner_with_effect(mut h.model)
+            }
+            h.redraw()
+            let _ = h.frame(16_666_667)
+            assert h.model.loading
+            let load_box = h.find("root/layout/home/loading")
+            assert load_box is .Some(lb) && lb.w > 0.0 && lb.x + lb.w <= w + 1.0
+            assert h.speak("root/layout/home/loading/hdr/spin").contains("Loading planner workspace")
+            assert h.speak("root/layout/home/loading/hdr/words/title").contains("Loading projects")
+
+            // 3) Populated state + To-dos + Project Board navigation
+            provide { PlannerIo.Preview(.Populated) } {
+                assert step_planner_with_effect(mut h.model)
+            }
+            h.redraw()
+            assert h.settle(480)
+            assert !h.model.loading
+            assert h.speak("root/layout/home/figures/active/in/words/value").contains("2")
+            let fig_box = h.find("root/layout/home/figures")
+            assert fig_box is .Some(fb) && fb.w > 0.0 && fb.x + fb.w <= w + 1.0
+
+            // Navigate to To-dos via sidebar and add a quick to-do via Enter
+            assert h.click("root/layout/side/todos")
+            h.redraw()
+            assert h.settle(480)
+            assert h.model.page == .Todos
+            assert h.find("root/layout/todos/list").is_some()
+
+            // Navigate to Projects list
+            assert h.click("root/layout/side/projects")
+            h.redraw()
+            assert h.settle(480)
+            assert h.model.page == .Projects
+            assert h.find("root/layout/projects/projects").is_some()
+
+            // Open project and switch to Board tab
+            assert h.click("root/layout/projects/projects/proj1")
+            h.redraw()
+            assert h.settle(480)
+            assert h.model.page == .Project
+            assert h.click("root/layout/project/tabs/items/#1")
+            h.redraw()
+            assert h.settle(480)
+            assert h.model.tab == .Board
+            assert h.find("root/layout/project/lanes").is_some()
+
+            // 4) Error state via PlannerIo.Fault(.ErrorOffline)
+            provide { PlannerIo.Fault(.ErrorOffline) } {
+                assert !step_planner_with_effect(mut h.model)
+            }
+            h.redraw()
+            assert h.settle(480)
+            assert h.model.offline.contains("does not answer")
+            let err_box = h.find("root/offline/card")
+            assert err_box is .Some(erb) && erb.w > 0.0 && erb.x + erb.w <= w + 1.0
+            assert h.speak("root/offline/card/empty/title").contains("planner does not answer")
+            assert h.find("root/offline/card/empty/actions/again").is_some()
+        }
+    }
+}

@@ -12,11 +12,15 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
             v.row("layout", ui.Box { h: .Fill }) { mut v =>
                 sidebar(s, narrow, mut v)
                 v.scroll("${match s.page { .Home => "home", .Projects => "projects", .Todos => "todos", .Project => "project" }}", ui.Box { h: .Fill, gap: 18.0, pad: all(if narrow { 16.0 } else { 28.0 }) }) { mut v =>
-                    match s.page {
-                        .Home => home(s, mut v)
-                        .Projects => projects(s, mut v)
-                        .Todos => todos(s, mut v)
-                        .Project => if s.open is .Some(o) { project(s, o, mut v) }
+                    if s.loading {
+                        loading_page(s, mut v)
+                    } else {
+                        match s.page {
+                            .Home => home(s, mut v)
+                            .Projects => projects(s, mut v)
+                            .Todos => todos(s, mut v)
+                            .Project => if s.open is .Some(o) { project(s, o, mut v) }
+                        }
                     }
                 }
             }
@@ -45,6 +49,24 @@ priv fn carried(s: State, o: Open, h: Held, mut v: ui.View<Msg>) {
         if sid_of(c.sid) != h.sid { continue }
         let over = v.style(ui.Style { overlay: true, blocks_input: false })
         v.col("carried", ui.Box { h: .Fill, style: over, pad: ui.Insets { left: std.f32.max(0.0, h.x), top: std.f32.max(0.0, h.y), right: 0.0, bottom: 0.0 } }) { mut v => face(s, o, c, false, "card", .Fixed(h.w), 0.95, mut v) }
+    }
+}
+
+priv fn loading_page(s: State, mut v: ui.View<Msg>) {
+    let t = s.theme
+    title(mut v, "Today", "Syncing planner workspace", t) { _ => () }
+    hero.card(mut v, "loading", t, hero.Card { padding: 24.0, gap: 14.0 }) { mut v =>
+        v.row("hdr", ui.Box { gap: 12.0, align: .Center }) { mut v =>
+            hero.spinner(mut v, "spin", "Loading planner workspace", t, .Accent, 22.0)
+            v.col("words", ui.Box { gap: 4.0 }) { mut v =>
+                strong(mut v, "title", "Loading projects and to-dos...", t)
+                quiet(mut v, "note", if s.loading_note != "" { s.loading_note.clone() } else { "Fetching active projects, milestones, and tasks from blood_planner." }, t)
+            }
+        }
+        let wide = std.f32.max(180.0, hero.available_width(mut v) - 48.0)
+        hero.skeleton(mut v, "skel_0", t, wide, 18.0)
+        hero.skeleton(mut v, "skel_1", t, std.f32.max(120.0, wide * 0.72), 18.0)
+        hero.skeleton(mut v, "skel_2", t, std.f32.max(120.0, wide * 0.55), 18.0)
     }
 }
 
