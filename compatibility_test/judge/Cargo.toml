@@ -7,4 +7,5 @@ edition = "2024"
 [workspace]
 
 [dependencies]
-rusqlite = "0.40.2"
+# `bundled`: SQLite itself is built along, the machine needs none.
+rusqlite = { version = "0.40.2", features = ["bundled"] }

@@ -32,8 +32,8 @@ build-meta:
 
 # $(call serve,file): the server on that file, and wait until it answers.
 define serve
-$(BIN)/blood_planner --server $(BLOOD_NAME) $(1) > $(OUT)/blood.log 2>&1 & \
-echo $$! > $(OUT)/blood_planner.pid; \
+$(BIN)/hplanner --server $(BLOOD_NAME) $(1) > $(OUT)/blood.log 2>&1 & \
+echo $$! > $(OUT)/hplanner.pid; \
 for i in $$(seq 100); do [ -S $(SOCKETS)/$(BLOOD_NAME)/rpc_bin.sock ] && break; sleep 0.1; done;
 endef
 
@@ -69,13 +69,13 @@ meta: build-meta ## what is in the program, and the OpenRPC documents: the same 
 	@mkdir -p $(OUT)
 	$(OSCHEMA_REPO)/target/bin/oschema docs ../services/hero_planner/oschemas hero_planner > $(OUT)/docs.json
 	$(RUST)/meta_test docs ../services/hero_planner/oschemas hero_planner $(OUT)/docs.json
-	$(RUST)/meta_test program $(BIN)/blood_planner ../services/hero_planner
+	$(RUST)/meta_test program $(BIN)/hplanner ../services/hero_planner
 
 # By the process id that `serve` wrote down, and only when it is still that program.
 stop: ## stop the server
-	@p=$$(cat $(OUT)/blood_planner.pid 2> /dev/null || echo 0); \
-	mine() { [ "$$(ps -o comm= -p $$p 2> /dev/null | sed 's|.*/||')" = "blood_planner" ]; }; \
+	@p=$$(cat $(OUT)/hplanner.pid 2> /dev/null || echo 0); \
+	mine() { [ "$$(ps -o comm= -p $$p 2> /dev/null | sed 's|.*/||')" = "hplanner" ]; }; \
 	if mine; then kill $$p; fi; \
 	for i in $$(seq 100); do mine || break; sleep 0.1; done; \
-	if mine; then echo "blood_planner does not stop"; exit 1; fi; \
+	if mine; then echo "hplanner does not stop"; exit 1; fi; \
 	for i in $$(seq 50); do [ -S $(SOCKETS)/$(BLOOD_NAME)/rpc_bin.sock ] || break; sleep 0.1; done

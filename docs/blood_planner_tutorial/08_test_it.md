@@ -4,8 +4,8 @@
 |---|---|---|
 | `make test` | the parts: packing, parser, store, index, versions | nothing |
 | `make test-integration` | the service under hero_proc, many writers, a `kill -9` | hero_proc, hero_router |
-| `make test-compat` | Blood and Rust are the same | the same, and hero_planner in `~/hero/code` |
-| `make memory` | how much memory it uses, beside the Rust one | hero_proc, hero_router |
+| `make test-compat` | a client in Rust and one in Blood get the same answers, and the file is whole | the same, and blood_oschema in `~/hero/code` |
+| `make memory` | how much memory it uses | hero_proc, hero_router |
 
 ## The client is generated too
 
@@ -26,7 +26,9 @@ herolib_macros::binary_client!("oschemas/todo",
 
 ## The same steps, twice
 
-The test client exists in Blood and in Rust, with the same 150 steps in the same order. Each prints every answer. So the two servers and the two clients are compared line by line, and nobody has to think of what to look at.
+The test client exists in Blood and in Rust, with the same 150 steps in the same order. Each prints every answer. So the two clients are compared line by line, and nobody has to think of what to look at.
+
+The planner in Rust was compared in the same way until it was archived.
 
 What this found, that the tests of the parts did not:
 
@@ -39,4 +41,4 @@ What this found, that the tests of the parts did not:
 | | Time |
 |---|---|
 | `integration_test`, without building | 9 s |
-| `compatibility_test`, without building | about 45 s, most of it the Rust server |
+| `compatibility_test`, without building | a few seconds |

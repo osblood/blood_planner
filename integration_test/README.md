@@ -37,7 +37,7 @@ The files are in `~/hero/var/test_hero_planner_blood/`; that folder may be empti
 
 ## Memory
 
-`make memory` starts the planner under hero_proc, gives it work, and looks after each step. When `../compatibility_test` was built, the Rust planner gets the same work. About a minute.
+`make memory` starts the planner under hero_proc, gives it work, and looks after each step. About a minute. The numbers for Rust are of the planner in Rust, before it was archived.
 
 | MB of its own | Blood | Rust |
 |---|---|---|
