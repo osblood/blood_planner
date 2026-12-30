@@ -23,17 +23,17 @@ state found_for: {kind: string, sid: string} = {kind="", sid=""}
 state gone: {} = {}
 state gone_at: int = 0
 
-query list = blood_planner.project.project_list_full()
-query overs = each list.?value.orValue([]) -> blood_planner.track.track_overview(project_sid=item.sid)
-query todos = blood_planner.todo.todo_list_full()
-query mine = blood_planner.work.work_mine()
-query whole = blood_planner.project.project_export(project_sid=sid)
+query list = hero_planner.project.project_list_full()
+query overs = each list.?value.orValue([]) -> hero_planner.track.track_overview(project_sid=item.sid)
+query todos = hero_planner.todo.todo_list_full()
+query mine = hero_planner.work.work_mine()
+query whole = hero_planner.project.project_export(project_sid=sid)
     when sid != ""
-query states = blood_planner.track.track_items(project_sid=sid)
+query states = hero_planner.track.track_items(project_sid=sid)
     when sid != ""
-query load = blood_planner.track.track_load(req={project_sid=sid})
+query load = hero_planner.track.track_load(req={project_sid=sid})
     when sid != ""
-query months = blood_planner.track.money_over_time(project_sid=sid)
+query months = hero_planner.track.money_over_time(project_sid=sid)
     when sid != ""
 
 # Each project with its overview, and the open one with all its rows.
@@ -63,16 +63,16 @@ action refresh = local
         reload states
         reload load
         reload months
-action example = call blood_planner.system.system_demo_project()
+action example = call hero_planner.system.system_demo_project()
     on ok
         refresh()
         visit(to=result, on="overview")
         toast success "The example is ready\nLook around, and delete it when you are done."
-action restore = call blood_planner.todo.todo_set(data=gone.merge({sid=null}))
+action restore = call hero_planner.todo.todo_set(data=gone.merge({sid=null}))
     on ok
         set gone = {}
         reload todos
-action attach(link: {}) = call blood_planner.plan.link_add(req=link)
+action attach(link: {}) = call hero_planner.plan.link_add(req=link)
     on ok
         refresh()
         toast success "Attached"

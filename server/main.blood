@@ -2,9 +2,10 @@
 /// `--status`, are in the library `command_line`.
 namespace planner
 
-pub const NAME: str = "blood_planner"
+/// The name others call. It took over from the planner in Rust, which had it before (30 December 2026).
+pub const NAME: str = "hero_planner"
 pub const VERSION: str = "0.1.0"
-priv const ABOUT: str = "Projects, boards, plans, money and time: hero_planner, written in Blood"
+priv const ABOUT: str = "Projects, boards, plans, money and time"
 /// Whose schemas these are. The rows have this name in the database, so the Rust planner can read the same file.
 pub const CONTRACT: str = "hero_planner"
 

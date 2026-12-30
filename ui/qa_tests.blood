@@ -2,7 +2,7 @@
 namespace planner_ui
 
 test "PlannerIo typed effect preview and fault layers run deterministically with zero network io" {
-    let s = State.new("blood_planner", true)
+    let s = State.new("hero_planner", true)
     s.now = 20815 * planner.DAY + 43200
 
     provide { PlannerIo.Preview(.Empty) } {

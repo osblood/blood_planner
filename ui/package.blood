@@ -1,4 +1,4 @@
-/// The planner as an app: a window over the service `blood_planner`, made with BloodHeroUI.
+/// The planner as an app: a window over the service `hero_planner`, made with BloodHeroUI.
 Package {
     name: "planner_ui"
     entry: "planner_ui.main"

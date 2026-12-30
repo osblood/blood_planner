@@ -181,7 +181,7 @@ impl ui.App<Msg> for State {
 
 /// Deterministic scene factory for headless captures and hostless QA matrix tests.
 pub fn planner_scene_for(scene: str, dark: bool, preset: hero.theme.Preset) -> State {
-    let s = State.new("blood_planner", dark)
+    let s = State.new("hero_planner", dark)
     s.theme = hero.theme.Theme.skin(if dark { .Dark } else { .Light }, preset)
     s.now = 20815 * planner.DAY + 43200
     match scene {

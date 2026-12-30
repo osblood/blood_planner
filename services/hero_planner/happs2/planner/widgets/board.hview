@@ -11,7 +11,7 @@ component BoardPage(d: {})
     # A card keeps its place by its number, so all that come after it are counted anew.
     action move(card: string, column: string, place: int) = local
         do: arrange(todo=moves(cards_in(d, b.sid, column), row_of(d.cards, card), column, place))
-    action arrange(todo: [{}]) = call blood_planner.board.card_move(req=todo[0])
+    action arrange(todo: [{}]) = call hero_planner.board.card_move(req=todo[0])
         on ok
             if size(todo) > 1
                 arrange(todo=todo.slice(1))

@@ -32,7 +32,7 @@ make logs
 make stop     # stops it and takes it out of hero_proc
 ```
 
-`make run` in the root of the repo is something else: that installs the planner and starts it as `blood_planner`.
+`make run` in the root of the repo is something else: that installs the planner and starts it as `hero_planner`.
 The files are in `~/hero/var/test_hero_planner_blood/`; that folder may be emptied at any time.
 
 ## Memory

@@ -1,5 +1,5 @@
-# blood_planner: the contract is that of hero_planner, the service has a name of its own
-# The programs are hplanner_ui (the window, ui/) and hplanner (the service, which keeps the name blood_planner).
+# blood_planner: the service hero_planner, in the place of the one in Rust
+# The programs are hplanner_ui (the window, ui/) and hplanner (the service, which answers as hero_planner).
 NAME     = hplanner
 CONTRACT = hero_planner
 INTEGRATION_CMD = $(MAKE) --no-print-directory -C integration_test

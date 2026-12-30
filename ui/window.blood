@@ -60,7 +60,7 @@ priv fn loading_page(s: State, mut v: ui.View<Msg>) {
             hero.spinner(mut v, "spin", "Loading planner workspace", t, .Accent, 22.0)
             v.col("words", ui.Box { gap: 4.0 }) { mut v =>
                 strong(mut v, "title", "Loading projects and to-dos...", t)
-                quiet(mut v, "note", if s.loading_note != "" { s.loading_note.clone() } else { "Fetching active projects, milestones, and tasks from blood_planner." }, t)
+                quiet(mut v, "note", if s.loading_note != "" { s.loading_note.clone() } else { "Fetching active projects, milestones, and tasks from the planner." }, t)
             }
         }
         let wide = std.f32.max(180.0, hero.available_width(mut v) - 48.0)

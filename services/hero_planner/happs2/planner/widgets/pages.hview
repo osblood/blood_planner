@@ -101,13 +101,13 @@ component Todos(todos: [{}], gone: string)
     state all: bool = false
     let open = todos.filter(t, !t.done)
     let done = size(todos) - size(open)
-    action add = call blood_planner.todo.todo_set(data={title=quick.trim()})
+    action add = call hero_planner.todo.todo_set(data={title=quick.trim()})
         on ok
             set quick = ""
             emit changed()
-    action complete(of: string) = call blood_planner.todo.todo_complete(sid=of)
+    action complete(of: string) = call hero_planner.todo.todo_complete(sid=of)
         on ok: emit changed()
-    action reopen(of: string) = call blood_planner.todo.todo_reopen(sid=of)
+    action reopen(of: string) = call hero_planner.todo.todo_reopen(sid=of)
         on ok: emit changed()
     Title "To-dos" note=(size(open) == 0 ? "All done" : string(size(open)) + " open")
         if done > 0

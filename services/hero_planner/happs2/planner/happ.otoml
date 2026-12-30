@@ -11,8 +11,8 @@ group  = "My apps"
 core   = false
 
 [needs]
-services   = ["blood_planner"]
-rpc        = ["blood_planner.*"]
+services   = ["hero_planner"]
+rpc        = ["hero_planner.*"]
 streams    = []
 flows      = []
 store_mb   = 1

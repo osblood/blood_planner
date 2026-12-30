@@ -27,7 +27,7 @@ content_type = "hero_doc"
 dependencies = []
 
 [[services]]
-name = "blood_planner"
+name = "hero_planner"
 # The code is in server/. This is the contract, that of hero_planner. The router asks the running program itself.
 path = "services/hero_planner"
 display = "Blood Planner"

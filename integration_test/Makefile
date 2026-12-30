@@ -55,7 +55,7 @@ run: ## start, every step, many writers, a killed server, a checked file, stop
 	echo "   what needs Foundry and hero_doc_generator"; \
 	./foundry_repo.py make; \
 	good=0; R=$$($(BIN)/compat others $(SERVICE)) || good=1; \
-	case "$$R" in $(HOME)/hero/var/blood_planner/reports/system/test_others_*) rm -r -- "$$R";; *) echo "no folder of the test: $$R"; exit 1;; esac; \
+	case "$$R" in $(HOME)/hero/var/hero_planner/reports/system/test_others_*) rm -r -- "$$R";; *) echo "no folder of the test: $$R"; exit 1;; esac; \
 	[ $$good = 0 ]; \
 	took "the other services"; \
 	echo "   sharing with another Hero"; \

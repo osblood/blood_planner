@@ -1,12 +1,13 @@
 # blood_planner
 
 The service hero_planner, written in the language Blood: projects, boards, plans, money and time. It has the
-same schemas, method ids, answers and stored file as the Rust one, and speaks binary RPC only.
+same schemas, method ids, answers and stored file as the Rust one, and speaks binary RPC only. It has the name `hero_planner`, so it cannot run beside the Rust one: stop that first, and keep its entry in
+hero_proc under another name, because `hplanner --start` takes an entry `hero_planner` away.
 
 ```bash
 make            # shows all it can do
 make check      # what must be good before a push
-make run        # builds it, installs it as blood_planner, and starts it under hero_proc
+make run        # builds it, installs it as hplanner, and starts it under hero_proc. It answers as hero_planner
 make app-run    # the planner in a window, on that server
 make memory     # how much memory it uses, beside the Rust one
 ```
@@ -29,7 +30,7 @@ All methods of hero_planner are written.
 
 **Other services it asks:** Foundry, for the repositories behind a link (only read, at most 4 seconds for a question; when
 it is down a link is *not reachable*), and `hero_doc_generator`, for a report as PDF, DOCX and ebook. Reports stand in
-`~/hero/var/blood_planner/reports/`. The Rust planner asks for the three formats one by one, and the generator of today
+`~/hero/var/hero_planner/reports/`. The Rust planner asks for the three formats one by one, and the generator of today
 then keeps only the last; this one asks for them in one call, so all three are there.
 
 ## Sharing a project with another Hero
@@ -55,7 +56,7 @@ shared between two Blood planners, and not with a Rust one.
 | a copy that is behind | can still be changed |
 | a copy with the name of a project that is here already | gets ` (2)` behind it |
 
-**To set on hero_router:** strangers get in only when a grant lets them call `guest` of `blood_planner`. Without it an
+**To set on hero_router:** strangers get in only when a grant lets them call `guest` of `hero_planner`. Without it an
 invitation waits and nothing arrives.
 
 **Not tried yet:** two real Heroes. The tests play both sides on one. Each write looks at all shared projects before

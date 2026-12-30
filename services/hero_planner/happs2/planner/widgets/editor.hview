@@ -93,20 +93,20 @@ component Editor(kind: string, sid: string, at: string = "", project: {} = {}, d
             else
                 set form.checklist = form.checklist + [{text=step.trim(), done=false}]
             set step = ""
-    action create = call blood_planner.project.project_create(req={name=form.name.trim(), description=form.description, currency=form.currency.trim(), lead={name=form.lead.trim()}})
+    action create = call hero_planner.project.project_create(req={name=form.name.trim(), description=form.description, currency=form.currency.trim(), lead={name=form.lead.trim()}})
         on ok: write(data=result.merge({purpose=result.purpose.merge({statement=form.why})}))
         on err: set error = err.message
-    action number = call blood_planner.project.project_code_next(req={project_sid=form.project_sid, kind=kind}.merge(kind == "swot" ? {prefix=form.kind.substring(0, 1).upperAscii()} : {}))
+    action number = call hero_planner.project.project_code_next(req={project_sid=form.project_sid, kind=kind}.merge(kind == "swot" ? {prefix=form.kind.substring(0, 1).upperAscii()} : {}))
         on ok: write(data=typed.merge({code=result}))
         on err: set error = err.message
-    action read = rpc(service="blood_planner", domain=domain(kind), method=kind + "_get", params=json.encode({sid=sid}))
+    action read = rpc(service="hero_planner", domain=domain(kind), method=kind + "_get", params=json.encode({sid=sid}))
         on ok
             if kind == "project" && form.why != row.why
                 write(data=json.decode(result, Row).orValue({}).merge(changes).merge({purpose=json.decode(result, Row).orValue({}).purpose.merge({statement=form.why, changed_since_review=true})}))
             else
                 write(data=json.decode(result, Row).orValue({}).merge(changes))
         on err: set error = err.message
-    action write(data: {}) = rpc(service="blood_planner", domain=domain(kind), method=kind + "_set", params=json.encode({data=data}))
+    action write(data: {}) = rpc(service="hero_planner", domain=domain(kind), method=kind + "_set", params=json.encode({data=data}))
         on ok
             if kind == "card" && (fresh || form.column != row.column)
                 last(of=json.decode(result, string).orValue(""))
@@ -114,7 +114,7 @@ component Editor(kind: string, sid: string, at: string = "", project: {} = {}, d
                 tie(of=json.decode(result, string).orValue(""))
         on err: set error = err.message
     # Below the others of its column.
-    action last(of: string) = call blood_planner.board.card_move(req={card_sid=of, column=form.column, position=-1})
+    action last(of: string) = call hero_planner.board.card_move(req={card_sid=of, column=form.column, position=-1})
         on ok: tie(of=of)
         on err: set error = err.message
     # Makes the links what the form says, one after the other.
@@ -126,10 +126,10 @@ component Editor(kind: string, sid: string, at: string = "", project: {} = {}, d
                 emit saved(kind=kind, sid=of, fresh=fresh)
             else
                 send_link(of=of, todo=todo)
-    action send_link(of: string, todo: [{}]) = rpc(service="blood_planner", domain="plan", method=todo[0].method, params=json.encode(todo[0].params))
+    action send_link(of: string, todo: [{}]) = rpc(service="hero_planner", domain="plan", method=todo[0].method, params=json.encode(todo[0].params))
         on ok: link(of=of, todo=todo.slice(1))
         on err: set error = err.message
-    action remove = rpc(service="blood_planner", domain=(kind in ["project", "todo"] ? kind : "plan"), method=(kind == "project" ? "project_remove" : kind == "todo" ? "todo_delete" : "item_remove"), params=json.encode(kind == "project" ? {project_sid=sid} : kind == "todo" ? {sid=sid} : {item=own}))
+    action remove = rpc(service="hero_planner", domain=(kind in ["project", "todo"] ? kind : "plan"), method=(kind == "project" ? "project_remove" : kind == "todo" ? "todo_delete" : "item_remove"), params=json.encode(kind == "project" ? {project_sid=sid} : kind == "todo" ? {sid=sid} : {item=own}))
         on ok: emit removed(kind=kind, row=row)
         on err
             set sure = false
