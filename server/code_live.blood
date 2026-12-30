@@ -3,7 +3,8 @@
 /// the page is still there.
 namespace planner.code
 
-priv const FOUNDRY: str = "hero_foundry"
+/// The Foundry in Blood. It answers to the ids of `hero_foundry`, whose contract it has.
+priv const FOUNDRY: str = "blood_foundry"
 priv const MILLIS: i64 = 4000
 
 /// The most of a file that is shown.
