@@ -13,7 +13,7 @@ make run      # only the test: 9 seconds
 |---|---|---|---|
 | 1 | hero_proc starts the server | it answers on its socket | 1.3 s |
 | 2 | every step of the client | 149 answers are what they should be | 0.3 s |
-| | what needs Foundry and `hero_doc_generator` | links to a repo that is there and to one that is not; a report in three formats, which then goes. When hero_planner runs too, both say the same of Foundry | 1 s |
+| | what needs Foundry and `hero_doc_generator` | links to a repo that is there and to one that is not; a report in three formats, which then goes. The repo is `test_planner_links` in `blood_foundry`, made for the test and taken away after it. hero_planner is not compared here: it asks the Foundry in Rust | 1 s |
 | | sharing | the test is Bob on another Hero: he is invited, joins, changes and is removed, and invites Ann. `blood_communicator` must run: Bob is a contact in it meanwhile | 5 s |
 | 3 | 16 writers write 4000 rows at once | each has a sid of its own, none is lost | 2.6 to 4 s |
 | 4 | `kill -9` while they write | hero_proc starts it again, and every row that was answered is there | 2.5 s, 2 of them waiting for the kill |

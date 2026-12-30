@@ -42,7 +42,7 @@ logs: ## what it printed
 	@hero_proc service logs $(SERVICE) -n 50
 
 run: ## start, every step, many writers, a killed server, a checked file, stop
-	@trap '$(MAKE) -s stop' EXIT; \
+	@trap '$(MAKE) -s stop; ./foundry_repo.py remove' EXIT; \
 	t0=$$(date +%s%N); \
 	took() { local t=$$(date +%s%N); echo "   $$1: $$(( (t - t0) / 1000000 )) ms"; t0=$$t; }; \
 	echo "1. hero_proc starts the server"; \
@@ -53,8 +53,8 @@ run: ## start, every step, many writers, a killed server, a checked file, stop
 	$(BIN)/compat large $(SERVICE); took "a large call"; \
 	$(BIN)/compat meta $(SERVICE); took "its metadata"; \
 	echo "   what needs Foundry and hero_doc_generator"; \
-	P=; if [ -S $(HOME)/hero/var/sockets/local/hero_planner/rpc_bin.sock ]; then P=hero_planner; fi; \
-	good=0; R=$$($(BIN)/compat others $(SERVICE) $$P) || good=1; \
+	./foundry_repo.py make; \
+	good=0; R=$$($(BIN)/compat others $(SERVICE)) || good=1; \
 	case "$$R" in $(HOME)/hero/var/blood_planner/reports/system/test_others_*) rm -r -- "$$R";; *) echo "no folder of the test: $$R"; exit 1;; esac; \
 	[ $$good = 0 ]; \
 	took "the other services"; \
