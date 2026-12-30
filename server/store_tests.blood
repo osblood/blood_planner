@@ -16,7 +16,7 @@ priv fn domain(oschema: u64, shape: str) -> store.Domain {
 }
 
 test "a call is written whole, or not at all" {
-    provide { std.sys.Clock.Live, std.sys.Stdio.Capture, sql.sqlite.Memory, store.Place.Is(CONTRACT, 0) } {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Capture, sql.sqlite.Memory, store.Place.Is(CONTRACT, 0) } {
         store.make_tables()?
         planner.todo.open_rows()?
         two_lists("test_ second")?
@@ -29,7 +29,7 @@ test "a call is written whole, or not at all" {
 }
 
 test "a row that is changed or removed has no old place in the index" {
-    provide { std.sys.Clock.Live, std.sys.Stdio.Capture, sql.sqlite.Memory, store.Place.Is(CONTRACT, 0) } {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Capture, sql.sqlite.Memory, store.Place.Is(CONTRACT, 0) } {
         store.make_tables()?
         planner.todo.open_rows()?
         let sid = store.set(planner.todo.Todo { title: "test_ a", tags: ["x", "y"] })?
@@ -50,7 +50,7 @@ test "a row that is changed or removed has no old place in the index" {
 }
 
 test "an index that lost a row, or has another form, is made again at the start" {
-    provide { std.sys.Clock.Live, std.sys.Stdio.Capture, sql.sqlite.Memory, store.Place.Is(CONTRACT, 0) } {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Capture, sql.sqlite.Memory, store.Place.Is(CONTRACT, 0) } {
         store.make_tables()?
         planner.todo.open_rows()?
         let _ = list("test_ a")?
@@ -67,7 +67,7 @@ test "an index that lost a row, or has another form, is made again at the start"
 }
 
 test "rows of a newer oschema are refused" {
-    provide { std.sys.Clock.Live, std.sys.Stdio.Capture, sql.sqlite.Memory, store.Place.Is(CONTRACT, 0) } {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Capture, sql.sqlite.Memory, store.Place.Is(CONTRACT, 0) } {
         store.make_tables()?
         let _ = store.open(domain(9000, "x"))?
         let said: str = try { planner.todo.open_rows()?; "opened" } catch { rpcbin.Fault { text, .. } => text }
@@ -76,7 +76,7 @@ test "rows of a newer oschema are refused" {
 }
 
 test "a row that cannot be read does not keep the others out of the index" {
-    provide { std.sys.Clock.Live, std.sys.Stdio.Capture, sql.sqlite.Memory, store.Place.Is(CONTRACT, 0) } {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Capture, sql.sqlite.Memory, store.Place.Is(CONTRACT, 0) } {
         store.make_tables()?
         planner.todo.open_rows()?
         let bad = list("test_ bad")?
@@ -90,7 +90,7 @@ test "a row that cannot be read does not keep the others out of the index" {
 }
 
 test "project_export_flow and project_import_flow round-trip a project losslessly" {
-    provide { std.sys.Clock.Live, std.sys.Stdio.Capture, std.sys.Net.Live, std.tasks.PoolTasks, Router.At(rpcbin.Peer { r#service: "hero_router", path: "", session: [] }), sql.sqlite.Memory, store.Place.Is(CONTRACT, 0), rpcbin.Caller.Is(rpcbin.SessionInfo { rpc_session: rpcbin.Bin { bytes: [] }, box: true, ends_at: at(0) }), planner.project.ProjectApi.Live } {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Capture, std.sys.Net.Live, std.tasks.PoolTasks, Router.At(rpcbin.Peer { r#service: "hero_router", path: "", session: [] }), sql.sqlite.Memory, store.Place.Is(CONTRACT, 0), rpcbin.Caller.Is(rpcbin.SessionInfo { rpc_session: rpcbin.Bin { bytes: [] }, box: true, ends_at: at(0) }), planner.project.ProjectApi.Live } {
         store.make_tables()?
         let p = planner.project.ProjectApi.project_create(planner.project.ProjectCreateReq {
             name: "Alpha Plan", description: "Step 1 HFlow test", currency: "EUR",
@@ -114,7 +114,7 @@ test "project_export_flow and project_import_flow round-trip a project losslessl
 }
 
 test "project_foundry_push and project_foundry_pull validate required fields" {
-    provide { std.sys.Clock.Live, std.sys.Stdio.Capture, std.sys.Net.Live, std.tasks.PoolTasks, Router.At(rpcbin.Peer { r#service: "hero_router", path: "", session: [] }), sql.sqlite.Memory, store.Place.Is(CONTRACT, 0), rpcbin.Caller.Is(rpcbin.SessionInfo { rpc_session: rpcbin.Bin { bytes: [] }, box: true, ends_at: at(0) }), planner.project.ProjectApi.Live } {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Capture, std.sys.Net.Live, std.tasks.PoolTasks, Router.At(rpcbin.Peer { r#service: "hero_router", path: "", session: [] }), sql.sqlite.Memory, store.Place.Is(CONTRACT, 0), rpcbin.Caller.Is(rpcbin.SessionInfo { rpc_session: rpcbin.Bin { bytes: [] }, box: true, ends_at: at(0) }), planner.project.ProjectApi.Live } {
         store.make_tables()?
         let no_sid = try { let _ = planner.project.ProjectApi.project_foundry_push(planner.project.FoundryPushReq { project_sid: " ", repo_name: "r", path: "", branch: "" })?; false } catch { rpcbin.Fault { text, .. } => text.contains("project_sid") }
         assert no_sid
