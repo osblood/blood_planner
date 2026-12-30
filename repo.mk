@@ -21,37 +21,37 @@ contract: ## Copy the contract again from ../hero_planner, but for guest, peers 
 ##@ The planner in a window (ui/)
 UI_HOME ?= $(HOME)/.local/blood-ui
 .PHONY: app app-run app-test install-app test-app-harness ui-qa
-app: libs ## The window, in target/planner_ui
+app: libs ## The window, in target/hplanner_ui
 	@mkdir -p target
-	@$(BLOOD_LIB)/scripts/build_window.py planner_ui.main target/planner_ui.new && mv -f target/planner_ui.new target/planner_ui
+	@$(BLOOD_LIB)/scripts/build_window.py planner_ui.main target/hplanner_ui.new && mv -f target/hplanner_ui.new target/hplanner_ui
 
 install-app: app ## Build the window and put it in ~/hero/bin, as hplanner_ui
-	@mkdir -p $(BIN) && cp target/planner_ui $(BIN)/hplanner_ui.new && mv -f $(BIN)/hplanner_ui.new $(BIN)/hplanner_ui
+	@mkdir -p $(BIN) && cp target/hplanner_ui $(BIN)/hplanner_ui.new && mv -f $(BIN)/hplanner_ui.new $(BIN)/hplanner_ui
 
 # `make install` puts both there: the recipe in the Makefile does hplanner.
 install: install-app
 
 app-run: app ## Build it and open it. The server must run: make run
-	@target/planner_ui
+	@target/hplanner_ui
 
 test-app-harness: app ## Run hostless UI harness & effect tests in staged window workspace
 	@cd target/window-0.0.26 && BLOOD_CC="$(BLOOD_CC)" $(BLOOD) test --guard ui
 
 ui-qa: app ## Capture light and dark Planner QA PNGs and loading strip and validate each PNG
 	@mkdir -p target/snaps
-	@scenes="$$($(wildcard $(UI_HOME)/bin/ui-run) target/planner_ui --list-scenes)"; \
+	@scenes="$$($(wildcard $(UI_HOME)/bin/ui-run) target/hplanner_ui --list-scenes)"; \
 	for s in home_empty home_loading home_populated home_error project_board todos_list; do \
 	  echo "$$scenes" | grep -qx "$$s" || { echo "Missing scene: $$s" >&2; exit 1; }; \
 	done
 	@for s in home_empty home_loading home_populated home_error project_board todos_list; do \
 	  for th in light dark; do \
-	    $(wildcard $(UI_HOME)/bin/ui-run) target/planner_ui --scene $$s --theme $$th --size 1280x820 --motion instant --snap target/snaps/$${s}_$${th}.png || exit 1; \
+	    $(wildcard $(UI_HOME)/bin/ui-run) target/hplanner_ui --scene $$s --theme $$th --size 1280x820 --motion instant --snap target/snaps/$${s}_$${th}.png || exit 1; \
 	  done; \
 	done
-	@$(wildcard $(UI_HOME)/bin/ui-run) target/planner_ui --scene home_loading --theme light --size 1280x820 --frames 24 --strip target/snaps/home_loading_light_strip.png
-	@$(wildcard $(UI_HOME)/bin/ui-run) target/planner_ui --scene home_loading --theme dark --size 1280x820 --frames 24 --strip target/snaps/home_loading_dark_strip.png
+	@$(wildcard $(UI_HOME)/bin/ui-run) target/hplanner_ui --scene home_loading --theme light --size 1280x820 --frames 24 --strip target/snaps/home_loading_light_strip.png
+	@$(wildcard $(UI_HOME)/bin/ui-run) target/hplanner_ui --scene home_loading --theme dark --size 1280x820 --frames 24 --strip target/snaps/home_loading_dark_strip.png
 	@python3 -c 'import pathlib, struct; files = [f"target/snaps/{s}_{t}.png" for s in ("home_empty","home_loading","home_populated","home_error","project_board","todos_list") for t in ("light","dark")] + ["target/snaps/home_loading_light_strip.png", "target/snaps/home_loading_dark_strip.png"]; bad = [f for f in files if not pathlib.Path(f).read_bytes().startswith(b"\x89PNG\r\n\x1a\n") or len(pathlib.Path(f).read_bytes()) <= 2048 or struct.unpack(">II", pathlib.Path(f).read_bytes()[16:24])[0] < 1280]; assert not bad, f"invalid pngs: {bad}"; print(f"OK: verified {len(files)} PNG captures in target/snaps/")'
 
 app-test: app ## The main work in the window, on the real server, off the screen. PICTURES=<folder> keeps what it saw
 	@$(MAKE) --no-print-directory -C $(BLOOD_LIB) build-mcp
-	@ui/test/window_test.py target/planner_ui $(PICTURES)
+	@ui/test/window_test.py target/hplanner_ui $(PICTURES)

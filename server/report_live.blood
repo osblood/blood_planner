@@ -1,10 +1,10 @@
 /// What the domain `report` does. This file is yours: `oschema` made it once, and never writes it again.
 ///
 /// A report is a folder of its own under the data of this service: the Markdown, and beside it what
-/// hero_doc_generator makes of it. No transaction is open meanwhile: see `App` in main.blood.
+/// blood_doc_generator makes of it. No transaction is open meanwhile: see `App` in main.blood.
 namespace planner.report
 
-priv const GENERATOR: str = "hero_doc_generator"
+priv const GENERATOR: str = "blood_doc_generator"
 /// One format may take this long.
 priv const MILLIS: i64 = 120000
 
