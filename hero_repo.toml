@@ -18,6 +18,15 @@ content_type = "hero_collection"
 dependencies = []
 
 [[content]]
+name         = "blood_planner_manual"
+path         = "docs/blood_planner_manual"
+display      = "Blood Planner Manual"
+description  = "Illustrated end-user manual for Blood Planner: projects, Kanban boards, milestones, SWOT, budgets, and operations."
+status       = "ok"
+content_type = "hero_doc"
+dependencies = []
+
+[[content]]
 name         = "blood_planner_tutorial"
 path         = "docs/blood_planner_tutorial"
 display      = "From OSchema to Server"

@@ -1,0 +1,33 @@
+title    = "Blood Planner Manual"
+subtitle = "Projects, Kanban boards, milestones, SWOT, team capacity, and budgets"
+author   = "Hero Engineering"
+date     = "December 2026"
+template = "clean-eu"
+formats  = ["pdf", "ebook"]
+tags     = ["hero", "planner", "blood", "manual"]
+
+[input]
+sort      = "alphabetical"
+recursive = true
+
+[headings]
+auto_number  = true
+number_depth = 2
+
+[toc]
+enabled = true
+depth   = 2
+title   = "Contents"
+
+[images]
+default_width  = "100%"
+default_align  = "center"
+caption        = true
+caption_source = "alt"
+break_inside   = "avoid"
+
+[pagination]
+h1_page_break_before       = true
+keep_headings_with_next    = true
+avoid_break_inside_tables  = true
+avoid_break_inside_figures = true

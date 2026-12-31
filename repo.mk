@@ -55,3 +55,12 @@ ui-qa: app ## Capture light and dark Planner QA PNGs and loading strip and valid
 app-test: app ## The main work in the window, on the real server, off the screen. PICTURES=<folder> keeps what it saw
 	@$(MAKE) --no-print-directory -C $(BLOOD_LIB) build-mcp
 	@ui/test/window_test.py target/hplanner_ui $(PICTURES)
+
+##@ Documentation
+HDOCS ?= $(if $(wildcard $(BIN)/hdocs),$(BIN)/hdocs,hdocs)
+.PHONY: docs-check docs-build
+docs-check: ## Check manual page order and link/name hygiene
+	@$(HDOCS) check docs/blood_planner_manual
+
+docs-build: ## Build Blood Planner Manual (PDF and ebook) in strict mode
+	@$(HDOCS) build docs/blood_planner_manual --strict
