@@ -26,20 +26,20 @@ build:
 
 start: ## put the server under hero_proc and wait until it answers
 	@mkdir -p $(DATA)
-	hero_proc -q service add $(SERVICE) --description "test of blood_planner, taken out after it"
-	hero_proc -q service add-job $(SERVICE) server --exec "exec $(SERVER)" --restart on-failure --restart-delay 100
-	hero_proc -q service start $(SERVICE)
+	hproc -q service add $(SERVICE) --description "test of blood_planner, taken out after it"
+	hproc -q service add-job $(SERVICE) server --exec "exec $(SERVER)" --restart on-failure --restart-delay 100
+	hproc -q service start $(SERVICE)
 	for i in $$(seq 100); do [ -S $(SOCKET) ] && break; sleep 0.05; done
-	[ -S $(SOCKET) ] || { hero_proc service logs $(SERVICE) -n 30; exit 1; }
+	[ -S $(SOCKET) ] || { hproc service logs $(SERVICE) -n 30; exit 1; }
 
 stop: ## stop it and take it out of hero_proc
-	@if hero_proc service status $(SERVICE) > /dev/null 2>&1; then \
-		hero_proc -q service stop $(SERVICE); \
-		hero_proc -q service remove $(SERVICE); \
+	@if hproc service status $(SERVICE) > /dev/null 2>&1; then \
+		hproc -q service stop $(SERVICE); \
+		hproc -q service remove $(SERVICE); \
 	fi
 
 logs: ## what it printed
-	@hero_proc service logs $(SERVICE) -n 50
+	@hproc service logs $(SERVICE) -n 50
 
 run: ## start, every step, many writers, a killed server, a checked file, stop
 	@trap '$(MAKE) -s stop; ./foundry_repo.py remove' EXIT; \

@@ -16,18 +16,18 @@ rows=${ROWS:-4000} more=${MORE:-16000} rest=${REST:-15}
 [ ! -e "$file" ] || { echo "$file is there already"; exit 1; }
 
 end() {
-  hero_proc -q service stop "$kept" || true
-  hero_proc -q service remove "$kept" || true
+  hproc -q service stop "$kept" || true
+  hproc -q service remove "$kept" || true
   rm -f -- "$file" "$file-wal" "$file-shm"
 }
 trap end EXIT
 
 mkdir -p "$(dirname "$file")"
-hero_proc -q service add "$kept" --description "memory test of blood_planner, taken out after it"
-hero_proc -q service add-job "$kept" server --exec "exec $*" --restart never
-hero_proc -q service start "$kept"
+hproc -q service add "$kept" --description "memory test of blood_planner, taken out after it"
+hproc -q service add-job "$kept" server --exec "exec $*" --restart never
+hproc -q service start "$kept"
 for _ in $(seq 200); do [ -S "$socket" ] && break; sleep 0.05; done
-[ -S "$socket" ] || { hero_proc service logs "$kept" -n 30; exit 1; }
+[ -S "$socket" ] || { hproc service logs "$kept" -n 30; exit 1; }
 pid=$(pgrep -xf -- "$*")
 
 if [ "$(uname -s)" = Darwin ]; then
