@@ -128,7 +128,7 @@ priv fn open_all() needs { sql.Db, store.Place, std.sys.Clock, std.sys.Stdio } f
 }
 
 priv fn serve(server: rpcbin.Server, watch: std.sys.SignalWatcher) -> u8
-    needs { sql.Db, store.Place, Router, Home, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.Signals, std.tasks.Tasks, foundry_rows.Shelf, foundry_rows.Vaults, foundry_rows.Main, foundry_rows.Turn, store.Forms }
+    needs { std.os.Libc, sql.Db, store.Place, Router, Home, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.Signals, std.tasks.Tasks, foundry_rows.Shelf, foundry_rows.Vaults, foundry_rows.Main, foundry_rows.Turn, store.Forms }
 {
     let bus = rpcbin.Bus.new()
     defer rpcbin.Bus.close(move bus)
@@ -137,7 +137,7 @@ priv fn serve(server: rpcbin.Server, watch: std.sys.SignalWatcher) -> u8
 
 /// The server, with the tasks that bring its rows to the disk, and to other Heroes.
 priv fn run(server: rpcbin.Server) -> u8
-    needs { sql.Db, sql.sqlite.Sqlite, store.Place, Router, Home, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.Signals, std.tasks.Tasks, foundry_rows.Shelf, foundry_rows.Vaults, foundry_rows.Main, foundry_rows.Turn, store.Forms }
+    needs { std.os.Libc, sql.Db, sql.sqlite.Sqlite, store.Place, Router, Home, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.Signals, std.tasks.Tasks, foundry_rows.Shelf, foundry_rows.Vaults, foundry_rows.Main, foundry_rows.Turn, store.Forms }
     fails { std.sys.IoError }
 {
     let watch = rpcbin.stop_signals()?
@@ -157,7 +157,7 @@ priv fn run(server: rpcbin.Server) -> u8
 
 /// `--server`: opens the rows and serves until it is told to stop.
 priv fn serve_as(name: str, file: str, repo: str, about: command_line.About) -> u8
-    needs { std.sys.Env, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.Signals, std.tasks.Tasks }
+    needs { std.os.Libc, std.sys.Env, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.Signals, std.tasks.Tasks }
 {
     let server = rpcbin.Server { path: rpcbin.socket_of(name), router: rpcbin.router(), service: name.clone(), version: VERSION, commit: about.commit_bytes(), methods: rpc_methods(name), carried: about.carried.clone() }
     try {
@@ -184,7 +184,7 @@ priv fn usual_file() -> str needs { std.sys.Env, std.sys.Fs } {
     "$folder/$NAME.sqlite"
 }
 
-pub fn run_main() -> u8 needs { std.sys.Host, std.tasks.Tasks, Inside, Allocator } {
+pub fn run_main() -> u8 needs { std.os.Libc, std.sys.Host, std.tasks.Tasks, Inside, Allocator } {
     let args = std.os.args()
     // All of services/hero_planner is in this program: see gen/carried.blood.
     let about = about(carried())

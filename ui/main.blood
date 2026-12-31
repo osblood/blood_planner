@@ -33,7 +33,7 @@ priv fn step(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys.Net
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, ui.WindowHost, std.tasks.PoolTasks } {
+    provide { std.os.Libc, std.sys.Host, ui.WindowHost, std.tasks.PoolTasks } {
         let args = std.os.args()
         if wants_capture(args.view_of()) {
             return hero.capture.command_themed<State, Msg>(
