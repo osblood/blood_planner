@@ -18,6 +18,8 @@ pub struct Names {
     priv known: bool,
     /// A sid that is not in it does not stay in any field: for rows of another Hero, where the same sid can be another row.
     priv strict: bool = false,
+    /// Rows that are deleted, by the sid they had here. What still names one goes on doing so: it can come back.
+    priv gone: Map<str, str> = Map.new(),
 }
 
 /// For rows that come from another Hero, or go there. Its names are put in by the caller.
@@ -32,7 +34,9 @@ pub fn Names.row(n: Names, mut field: str, kind: str) {
 
 /// Any other field that names a row.
 pub fn Names.loose(n: Names, mut field: str, kind: str) {
-    if n.known && n.new.lookup("$kind:$field") is .Some(sid) { field = sid } else if n.strict { field = "" }
+    if n.known && n.new.lookup("$kind:$field") is .Some(sid) { field = sid }
+    else if n.known && n.gone.lookup("$kind:$field") is .Some(sid) { field = sid }
+    else if n.strict { field = "" }
 }
 
 /// A field that names a row of one kind or, when there is no such row, of the other.

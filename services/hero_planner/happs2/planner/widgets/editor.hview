@@ -283,7 +283,7 @@ component Editor(kind: string, sid: string, at: string = "", project: {} = {}, d
             Button (fresh ? "Create" : "Save") icon="check" tone=primary busy=busy disabled=busy
                 on click: save()
     Confirm ("Delete “" + text.end(form[name], 40) + "”?") open=sure verb="Delete"
-        effect = kind == "project" ? "Its board, plan, people and money go with it. This cannot be undone." : undoable(kind) ? "You can undo this for a few seconds." : "Only a list without to-dos can go."
+        effect = kind == "project" ? "Its board, plan, people and money go with it. This cannot be undone." : kind == "member" && elsewhere(row) ? "The copy on their Hero stops at once. You can undo this for a few seconds, but then you have to invite them again." : undoable(kind) ? "You can undo this for a few seconds." : "Only a list without to-dos can go."
         on confirm: remove()
         on cancel: set sure = false
 

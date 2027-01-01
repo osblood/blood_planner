@@ -183,6 +183,20 @@ def cards(w):
     more = [c for c in whole(ME)["cards"] if c["title"] == "Pressed twice"]
     assert len(more) == 1, f"two presses made {len(more)} cards"
     for c in once + more: ask("plan.item_remove", item={"kind": "card", "sid": c["sid"]})
+    # Two moves in one column, the second before the answer to the first: the last goes to the top, then the first to the end.
+    columns(odd)
+    project = whole(ME)["project"]["sid"]
+    for n, title in enumerate(("Move one", "Move two", "Move three"), 1):
+        ask("board.card_set", data={"project_sid": project, "board_sid": board["sid"], "code": f"M{n}", "column": "a|b", "position": n, "title": title, "notes": "", "owner_sid": "", "checklist": [], "archived": False})
+    w.ui("ui_key", keys=["cmd+r"])
+    at = {t: [int(v) for v in w.find("button", f"Move {t}")[1:3]] for t in ("one", "three")}
+    for t, y in (("three", at["one"][1] + 10), ("one", at["three"][1] + 150)):
+        w.ui("ui_drag", x=at[t][0] + 40, y=at[t][1] + 20, to_x=at[t][0] + 44, to_y=y)
+    def order(): return [(c["title"], c["position"]) for c in sorted(whole(ME)["cards"], key=lambda c: c["position"]) if c["column"] == "a|b"]
+    truth(w, lambda: order() == [("Move three", 1), ("Move two", 2), ("Move one", 3)], "the second move was not worked out from the order that the first left")
+    w.picture("two_moves")
+    for c in whole(ME)["cards"]:
+        if c["title"].startswith("Move "): ask("plan.item_remove", item={"kind": "card", "sid": c["sid"]})
     columns(board["columns"])
 
 

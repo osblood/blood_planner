@@ -161,6 +161,8 @@ pub fn put_rows_back(text: str) -> u32 needs { sql.Db, store.Place } fails { rpc
     let project = sid_of(d.project)
     let _ = get_project(project)?
     let n: u32 = 0
+    // Their Hero heard that it is over, and the copy there ended: who comes back has to be invited again.
+    for i in 0..d.members.len() { if takes_part(d.members[i]) { d.members[i].state = .Removed } }
     // What is pointed at comes first.
     n += put_all_back(d.members, project)?
     n += put_all_back(d.cost_centers, project)?
@@ -185,20 +187,24 @@ pub fn put_rows_back(text: str) -> u32 needs { sql.Db, store.Place } fails { rpc
 }
 
 priv fn put_all_back<T: store.Row + store.Obin + Part>(rows: Vec<T>, project: str) -> u32 needs { sql.Db, store.Place } fails { rpcbin.Fault } {
-    let (domain, kind) = (store.Row.domain<T>(), store.Row.kind<T>())
     for x in rows {
-        let sid = store.Row.sid(x)
-        store.need_sid(sid)?
-        if Part.project(x) != project { fail store.refused("$kind `$sid` is of another project") }
-        store.Row.check(x)?
-        try {
-            if store.is_there(kind, sid)? { fail store.refused("$kind `$sid` is there already") }
-            for p in store.Row.points(x) { for to in p.sids { if to.len() > 0 && !store.is_there(p.kind, to)? { fail store.refused("it cannot come back: ${p.field} names a ${p.title} that is gone too") } } }
-            store.put_row(domain, store.Row.index_fields<T>(), kind, sid, store.row_bytes(x), store.Row.cells(x))?
-        } catch {
-            rpcbin.Fault { status, code, text, data } => fail rpcbin.Fault { status, code, text, data },
-            e => fail store.broken(e),
-        }
+        if Part.project(x) != project { fail store.refused("${store.Row.kind<T>()} `${store.Row.sid(x)}` is of another project") }
+        put_under_own_sid(x)?
     }
     rows.len().to_u32()
+}
+
+/// Writes a row that was deleted under the sid that is in it. The store itself only makes rows under a new one.
+pub fn put_under_own_sid<T: store.Row + store.Obin>(x: T) needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    let (domain, kind, sid) = (store.Row.domain<T>(), store.Row.kind<T>(), store.Row.sid(x))
+    store.need_sid(sid)?
+    store.Row.check(x)?
+    try {
+        if store.is_there(kind, sid)? { fail store.refused("$kind `$sid` is there already") }
+        for p in store.Row.points(x) { for to in p.sids { if to.len() > 0 && !store.is_there(p.kind, to)? { fail store.refused("it cannot come back: ${p.field} names a ${p.title} that is gone too") } } }
+        store.put_row(domain, store.Row.index_fields<T>(), kind, sid, store.row_bytes(x), store.Row.cells(x))?
+    } catch {
+        rpcbin.Fault { status, code, text, data } => fail rpcbin.Fault { status, code, text, data },
+        e => fail store.broken(e),
+    }
 }

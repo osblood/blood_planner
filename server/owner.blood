@@ -198,6 +198,17 @@ priv fn take_row<T: store.Row + store.Rules + store.Obin + std.Clone + std.Stora
     Part.rename(mut x, n)
     if c.op == .Create {
         Part.move_to(mut x, c.project_sid)
+        // It was here and was deleted: under the same sid, so that what still names it is right again.
+        if c.sid.len() > 0 && changes_of(c.project_sid)?.any({ l => l.op == .Delete && l.table == c.table && l.row_sid == c.sid }) {
+            if store.exists<T>(c.sid)? { return planner.guest.ChangeAnswer { taken: true, sid: c.sid.clone() } }
+            if !has_same<T>(x)? {
+                let y = with_free_code<T>(x, c.project_sid)?
+                store.Rules.before(mut y)?
+                stamp_now(mut y, c.sid)
+                put_under_own_sid(y)?
+                return planner.guest.ChangeAnswer { taken: true, sid: c.sid.clone() }
+            }
+        }
         let sid = store.sent<T>(with_free_code<T>(x, c.project_sid)?)?
         return planner.guest.ChangeAnswer { taken: true, sid }
     }
@@ -206,6 +217,14 @@ priv fn take_row<T: store.Row + store.Rules + store.Obin + std.Clone + std.Stora
     let y: T = row_from<T>(merged(std.json.encode(old), std.json.encode(x), fields) catch { e => fail bad_row(e) })?
     planner.guest.ChangeAnswer { taken: true, sid: store.set<T>(y)? }
 }
+
+/// Whether another row is the same one, as two links between the same items are.
+priv fn has_same<T: store.Row + store.Rules + store.Obin>(x: T) -> bool needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    let where = store.Rules.same(x)
+    where.len() > 0 && store.having<T>(where)?.any({ y => store.Rules.is_same(x, y) })
+}
+
+pub fn stamp_now<T: store.Row>(mut x: T, sid: str) needs { std.sys.Clock } { let time = "${now()}"; store.Row.stamp(mut x, sid, time, time) }
 
 /// Two members can give the same code to something new; the second gets the next one that is free.
 priv fn with_free_code<T: store.Row + store.Rules + store.Obin + std.Clone + std.Storable + std.Json + Part>(x: T, project: str) -> T needs { sql.Db, store.Place, std.sys.Clock } fails { rpcbin.Fault } {

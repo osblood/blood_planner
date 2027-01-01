@@ -21,6 +21,19 @@ service AnnDoes {
     fn forgets_log() fails { rpcbin.Fault }
     fn drops_project() fails { rpcbin.Fault }
     fn must_tell() -> Vec<planner.peers.TellingKind> fails { rpcbin.Fault }
+    /// Her focus, a decision and money for it name this milestone, without a booking; and which ones they name.
+    fn names(sid: str) fails { rpcbin.Fault }
+    fn named() -> Vec<str> fails { rpcbin.Fault }
+    /// Somebody writes in the project, so that its row travels again.
+    fn counts_on() fails { rpcbin.Fault }
+    fn takes_and_restores(item: planner.project.ItemRef) fails { rpcbin.Fault }
+    fn asks_bob_again() -> str fails { rpcbin.Fault }
+}
+
+/// The sids that the focus, the decision and the money of a project have for an item.
+priv fn names_in(project: str) -> Vec<str> needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    let d = load(project)?
+    [d.project.focus.now[0].sid.clone(), d.decisions[0].about[0].sid.clone(), d.entries[0].for_sid.clone()]
 }
 
 priv fn anns() -> str needs { sql.Db, store.Place } fails { rpcbin.Fault } { store.all<planner.share.Share>()?[0].project_sid.clone() }
@@ -43,6 +56,36 @@ layer AnnDoes.Live: AnnDoes needs { sql.Db, store.Place, std.sys.Clock, std.sys.
     fn forgets_log() fails { rpcbin.Fault } { for c in changes_of(anns()?)? { let _ = store.delete<planner.share.ShareChange>(sid_of(c))? } }
     fn drops_project() fails { rpcbin.Fault } { let seen = look_before()?; let _ = remove_project(anns()?)?; note_writes(seen, "", "")?; assert store.all<planner.share.Share>()?.len() == 0 && store.all<planner.share.ShareChange>()?.len() == 0 }
     fn must_tell() -> Vec<planner.peers.TellingKind> fails { rpcbin.Fault } { [t.kind for t in store.all<planner.peers.Telling>()?] }
+    fn names(sid: str) fails { rpcbin.Fault } {
+        let seen = look_before()?
+        let p = get_project(anns()?)?
+        p.focus.now = [item(.Milestone, sid)]
+        let _ = store.set(p)?
+        let _ = store.set(planner.project.Decision { project_sid: anns()?, date: at(1), title: "this first", about: [item(.Milestone, sid)] })?
+        let _ = store.set(planner.money.Entry { project_sid: anns()?, title: "paint", amount: 5.0, currency: "EUR", date: at(1), booking_sid: "", center_sid: "", resource_sid: "", for_kind: .Some(.Milestone), for_sid: sid.clone() })?
+        note_writes(seen, "", "")?
+    }
+    fn named() -> Vec<str> fails { rpcbin.Fault } { names_in(anns()?)? }
+    fn counts_on() fails { rpcbin.Fault } {
+        let seen = look_before()?
+        let p = get_project(anns()?)?
+        let _ = p.counters.insert("X", (p.counters.lookup("X") ?? 0) + 1)
+        let _ = store.set(p)?
+        note_writes(seen, "", "")?
+    }
+    fn takes_and_restores(item: planner.project.ItemRef) fails { rpcbin.Fault } {
+        provide { planner.plan.PlanApi.Live } {
+            let seen = look_before()?
+            let rows = planner.plan.PlanApi.item_take(item)?
+            note_writes(seen, "", "")?
+            let again = look_before()?
+            let _ = planner.plan.PlanApi.item_restore(rows)?
+            note_writes(again, "", "")?
+        }
+    }
+    fn asks_bob_again() -> str fails { rpcbin.Fault } {
+        provide { rpcbin.Caller.Is(calls("", "ann")) } { sid_of(invite(planner.share.ShareInviteReq { project_sid: anns()?, role: .Member }, Asked { hero: BOB, address: "bob@$BOB", name: "Bob" })?) }
+    }
 }
 
 // ── what Bob does on his ─────────────────────────────────────────────────
@@ -281,3 +324,114 @@ test "who has no part in a project learns nothing, and who was removed only that
 }
 
 priv fn why<T>(r: Result<T, rpcbin.Fault>) -> Option<planner.share.CopyEnd> { match r { .Ok(_) => .None, .Err(rpcbin.Fault { status, code, text, data }) => why_not_shared(rpcbin.Fault { status, code, text: text.clone(), data: data.clone() }) } }
+
+/// Bob deletes his milestone as the happ does it, and gets what he needs to bring it back.
+priv fn bob_takes(sid: str) -> str needs { sql.Db, store.Place, std.sys.Clock, std.sys.Random } fails { rpcbin.Fault } {
+    let seen = look_before()?
+    let rows = provide { planner.plan.PlanApi.Live } { planner.plan.PlanApi.item_take(item(.Milestone, sid))? }
+    note_writes(seen, "", "")?
+    rows
+}
+priv fn bob_restores(rows: str) needs { sql.Db, store.Place, std.sys.Clock, std.sys.Random } fails { rpcbin.Fault } {
+    let seen = look_before()?
+    let _ = provide { planner.plan.PlanApi.Live } { planner.plan.PlanApi.item_restore(rows)? }
+    note_writes(seen, "", "")?
+}
+
+test "a member deletes and undoes: one row with the same sid on both Heroes, and all that names it still does" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Capture, std.sys.Net.Live, std.tasks.PoolTasks, Router.At(rpcbin.Peer { r#service: "hero_router", path: "", session: [] }), sql.sqlite.Memory, store.Place.Is(CONTRACT, 0) } {
+        open_test()?
+        provide { AnnDoes.Live, rpcbin.Caller.Is(calls(BOB, "bob")), Friends.All("Bob"), planner.guest.GuestApi.Live } { comes_back()? }
+    }
+}
+
+priv fn comes_back() needs { std.sys.Clock, std.sys.Random, std.sys.Stdio, planner.guest.GuestApi, AnnDoes } fails { rpcbin.Fault, sql.Error } {
+    provide { sql.sqlite.Memory, store.Place.Is(CONTRACT, 0) } {
+        store.make_tables()?
+        open_all()?
+        // So the sids of the two Heroes are not the same by luck.
+        let own = store.set(planner.project.Project { name: "own", purpose: planner.project.Purpose {}, focus: planner.project.Focus {}, thresholds: planner.project.Thresholds {} })?
+        for _ in 0..3 { let _ = store.set(planner.plan.Milestone { project_sid: own.clone(), title: "own", owner_sid: "" })? }
+        let c = bob_joins(.Member)?
+        let copy = sid_of(c)
+        let hers = sid_of(AnnDoes.has()?[0])
+        AnnDoes.names(hers)?
+        sync(copy)?
+        let ours = sid_of(mine()?[0])
+        assert ours != hers
+        assert names_in(c.project_sid)?.all({ x => x == ours }) && AnnDoes.named()?.all({ x => x == hers })
+
+        // Before Ann heard of it; after; and after the row of the project, or all of it, came to Bob in between.
+        for round in 0..4 {
+            let rows = bob_takes(ours)?
+            if round > 0 { sync(copy)?; assert AnnDoes.has()?.len() == 0 && mine()?.len() == 0 }
+            if round > 1 { AnnDoes.counts_on()?; if round > 2 { AnnDoes.forgets_log()?; let x = the_copy()?; x.seq = 0; let _ = store.set(x)? }; sync(copy)? }
+            bob_restores(rows)?
+            sync(copy)?
+            sync(copy)?
+            assert waiting()?.len() == 0 && mine()?.len() == 1 && sid_of(mine()?[0]) == ours && AnnDoes.has()?.len() == 1
+            assert names_in(c.project_sid)?.all({ x => x == ours })
+            if round < 3 { assert refusals()?.len() == 0 && sid_of(AnnDoes.has()?[0]) == hers && AnnDoes.named()?.all({ x => x == hers }) }
+            // Her log does not reach back any more, so she cannot know that it was hers: then Bob hears it.
+            else { assert sid_of(AnnDoes.has()?[0]) != hers && refusals()?.len() == 1 && refusals()?[0].reason.contains("as a new one") }
+        }
+
+        // Ann deletes and undoes: it has the sid it had at Bob's too.
+        let again = sid_of(AnnDoes.has()?[0])
+        AnnDoes.takes_and_restores(item(.Milestone, again))?
+        sync(copy)?
+        assert sid_of(AnnDoes.has()?[0]) == again && mine()?.len() == 1 && sid_of(mine()?[0]) == ours
+
+        // Another Hero cannot make a row under a sid that was never one of this project.
+        let c2 = planner.guest.Change { project_sid: c.owner_project_sid.clone(), change_id: "fedcba9876543210", op: .Create, table: .Milestones, sid: "0zz1", row: std.json.encode(planner.plan.Milestone { project_sid: "", title: "test_", owner_sid: "" }) }
+        let got = planner.guest.GuestApi.change_put(c2)?
+        assert got.taken && got.sid != "0zz1"
+    }
+}
+
+test "a delete that the owner refuses, undone already, leaves the one row" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Capture, std.sys.Net.Live, std.tasks.PoolTasks, Router.At(rpcbin.Peer { r#service: "hero_router", path: "", session: [] }), sql.sqlite.Memory, store.Place.Is(CONTRACT, 0) } {
+        open_test()?
+        provide { AnnDoes.Live, rpcbin.Caller.Is(calls(BOB, "bob")), Friends.All("Bob"), planner.guest.GuestApi.Live } {
+            provide { sql.sqlite.Memory, store.Place.Is(CONTRACT, 0) } {
+                let c = bob_joins(.Member)?
+                let ours = sid_of(mine()?[0])
+                let rows = bob_takes(ours)?
+                bob_restores(rows)?
+                AnnDoes.puts_bob(.Viewer, .Active)?
+                sync(sid_of(c))?
+                assert mine()?.len() == 1 && sid_of(mine()?[0]) == ours && AnnDoes.has()?.len() == 1 && waiting()?.len() == 0
+                assert refusals()?.len() == 1 && refusals()?[0].reason == "You can only read this project."
+                // And one that he did not undo comes back under the sid it had.
+                AnnDoes.puts_bob(.Member, .Active)?
+                sync(sid_of(c))?
+                let _ = bob_takes(ours)?
+                AnnDoes.puts_bob(.Viewer, .Active)?
+                sync(sid_of(c))?
+                assert mine()?.len() == 1 && sid_of(mine()?[0]) == ours && waiting()?.len() == 0
+            }
+        }
+    }
+}
+
+test "a person of another Hero who was deleted and brought back is invited again, and the project starts again" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Capture, std.sys.Net.Live, std.tasks.PoolTasks, Router.At(rpcbin.Peer { r#service: "hero_router", path: "", session: [] }), sql.sqlite.Memory, store.Place.Is(CONTRACT, 0) } {
+        open_test()?
+        provide { AnnDoes.Live, rpcbin.Caller.Is(calls(BOB, "bob")), Friends.All("Bob"), planner.guest.GuestApi.Live } {
+            provide { sql.sqlite.Memory, store.Place.Is(CONTRACT, 0) } {
+                let c = bob_joins(.Member)?
+                let bob = sid_of(AnnDoes.bob()?)
+                AnnDoes.takes_and_restores(item(.Member, bob))?
+                assert sid_of(AnnDoes.bob()?) == bob && AnnDoes.bob()?.state == .Removed
+                sync(sid_of(c))?
+                assert the_copy()?.state == .Ended && the_copy()?.ended == .Removed
+                assert AnnDoes.asks_bob_again()? == bob && AnnDoes.bob()?.state == .Invited
+                provide { rpcbin.Caller.Is(calls(ANN, "ann")) } { invited(planner.guest.Invite { project_sid: c.owner_project_sid.clone(), member_sid: bob, person: "bob", project_name: "Shop", owner_name: "Ann", role: .Member }, ANN, "Annie")? }
+                let i = store.all<planner.peers.InvitationIn>()?[0].clone()
+                let next = join(my_invitation(i.sid ?? "", "bob")?, "bob")?
+                sync(next)?
+                assert store.get<planner.share.SharedCopy>(next)?.state == .Active && AnnDoes.bob()?.state == .Active
+            }
+        }
+    }
+}

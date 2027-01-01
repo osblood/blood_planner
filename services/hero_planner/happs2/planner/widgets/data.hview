@@ -64,6 +64,8 @@ fn in_milestone(d: {}, kind: string, sid: string, milestone: string) -> bool = l
 
 # The service gives all that went with an item, and puts it back under the same numbers. A to-do comes back as a new one.
 fn undoable(kind: string) -> bool = !(kind in ["project", "todo_list"])
+# A person who has this project on another Hero, or was asked to.
+fn elsewhere(m: {}) -> bool = m.?address.orValue("") != "" && m.?state.orValue("") in ["active", "invited"]
 
 
 # ---- the order of rows ----

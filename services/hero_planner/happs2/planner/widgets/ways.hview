@@ -20,7 +20,7 @@ component Stages(d: {})
             Row gap=2 pad_x=1.5 height=30 width="fill" align=center
                 Dot {planned="accent", in_progress="warning", done="success"}[?name].orValue("danger")
                 Text state_word(name) size=13.5 weight=medium
-                Text string(size(d.milestones.filter(m, m.state == name))) size=12.5 tone=mut
+                Text (over ? "Drop it here" : string(size(d.milestones.filter(m, m.state == name)))) size=12.5 tone=(over ? "accent" : "mut")
         item m
             Column gap=1.5 padding=3
                 on click: emit open(kind="milestone", sid=m.sid, at="")

@@ -45,7 +45,7 @@ Change = {
   change_id:   str                  # 32 hex, random; the same one twice is done once
   op:          share:ShareOp
   table:       share:ShareTable
-  sid:         str                  # ""=create
+  sid:         str                  # create: the one it had before it was deleted; ""=it is new
   fields:      [str]                # set: only these fields of the row count
   row:         str                  # JSON; ""=delete
 }

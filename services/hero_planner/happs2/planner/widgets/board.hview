@@ -9,19 +9,30 @@ component BoardPage(d: {})
     let b = d.boards.filter(b, board == "" || b.sid == board).first().orValue({})
     let ends = b.?columns.orValue([]).filter(k, k.done).map(k, k.name)
 
-    # A card keeps its place by its number, so all that come after it are counted anew.
+    # What is dropped while another card is still on its way waits for it. `before` is the card it was dropped on, "" is the end.
+    state turns: [{}] = []
     action move(card: string, column: string, place: int) = local
         do
-            if !stays(cards_in(d, b.sid, column), card, place): arrange(todo=moves(cards_in(d, b.sid, column), row_of(d.cards, card), column, place))
-    action arrange(todo: [{}]) = call hero_planner.board.card_move(req=todo[0])
-        on ok
-            if size(todo) > 1
-                arrange(todo=todo.slice(1))
-            else
-                emit changed()
-        on err
-            toast danger err.message
-            emit changed()
+            if size(turns) > 0 || !stays(cards_in(d, b.sid, column), card, place)
+                set turns = turns + [{card=card, column=column, before=cards_in(d, b.sid, column)[?place].?sid.orValue("")}]
+                if size(turns) == 1: begin()
+    # A card keeps its place by its number, so all that come after it are counted anew, from the order as it is now.
+    action begin = call hero_planner.project.project_export(project_sid=d.project.sid)
+        on ok: arrange(todo=moves_for(json.decode(result, {}), b.sid, turns[0]))
+        on err: settled(text=err.message)
+    action arrange(todo: [{}]) = local
+        do
+            if size(todo) > 0: send(todo=todo)
+            if size(todo) == 0: settled(text="")
+    action send(todo: [{}]) = call hero_planner.board.card_move(req=todo[0])
+        on ok: arrange(todo=todo.slice(1))
+        on err: settled(text=err.message)
+    action settled(text: string) = local
+        do
+            if text != "": toast danger text
+            set turns = turns.slice(1)
+            if size(turns) > 0: begin()
+            if size(turns) == 0: emit changed()
 
     action remove(row: {}) = call hero_planner.plan.item_take(item={kind="card", sid=row.sid})
         confirm {title="Delete “" + text.end(row.title, 40) + "”?", effect="You can undo this for a few seconds.", verb="Delete"}
@@ -38,7 +49,7 @@ component BoardPage(d: {})
             on move
                 if key != "": move(card=key, column=column, place=position)
             head name
-                Lane b.columns.filter(k, k.name == name)[0] count=size(cards_in(d, b.sid, name))
+                Lane b.columns.filter(k, k.name == name)[0] count=size(cards_in(d, b.sid, name)) over=over
                     on add: emit open(sid="", at=b.sid + "|" + name)
             item c
                 Card c ends=ends who=name_of(d, c.owner_sid) columns=b.columns.map(k, k.name)
@@ -49,19 +60,23 @@ component BoardPage(d: {})
 # Whether the card is there already: before itself, or before the one that comes after it.
 fn stays(list: [{}], card: string, place: int) -> bool = cel.bind(was, list.map(c, c.sid).indexOf(card), was >= 0 && (place == was || place == was + 1))
 
+fn moves_for(now: {}, board: string, turn: {}) -> [{}] = cel.bind(list, cards_in(now, board, turn.column), cel.bind(at, list.map(c, c.sid).indexOf(turn.before), \
+    cel.bind(place, at < 0 ? size(list) : at, stays(list, turn.card, place) || !now.cards.exists(c, c.sid == turn.card) ? [] : moves(list, row_of(now.cards, turn.card), turn.column, place))))
+
 # What is to be sent so that `card` stands before the one that is at `place` now.
 fn moves(list: [{}], card: {}, column: string, place: int) -> [{}] = cel.bind(was, list.map(c, c.sid).indexOf(card.sid), \
     cel.bind(rest, list.filter(c, c.sid != card.sid), cel.bind(to, was >= 0 && place > was ? place - 1 : place, \
     (rest.slice(0, to) + [card] + rest.slice(to)).transformList(i, c, {card_sid=c.sid, column=column, position=i + 1, same=(c.column == column && c.position == i + 1)}) \
     .filter(m, !m.same).map(m, {card_sid=m.card_sid, column=m.column, position=m.position}))))
 
-component Lane(column: {}, count: int)
+component Lane(column: {}, count: int, over: bool)
     event add()
     let full = column.wip_limit > 0 && count > column.wip_limit
     Row gap=2 pad_x=1.5 height=30 width="fill" align=center
         Dot (column.done ? "success" : full ? "danger" : "accent")
         Text column.name size=13.5 weight=medium
-        Text (string(count) + (column.wip_limit > 0 ? " / " + string(column.wip_limit) : "")) size=12.5 tone=(full ? "solid_danger" : "mut") fill=true
+        # In the line that is there: a head that grows would put the card in another place than it shows.
+        Text (over ? "Drop it here" : string(count) + (column.wip_limit > 0 ? " / " + string(column.wip_limit) : "")) size=12.5 tone=(over ? "accent" : full ? "solid_danger" : "mut") nowrap=true fill=true
         Button ("Add a card to " + column.name) icon="plus" icon_only=true size=sm tone=ghost
             on click: emit add()
     if count == 0
