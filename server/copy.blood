@@ -116,6 +116,8 @@ pub fn settle_change(copy: str, p: planner.share.PendingChange, a: planner.guest
             if c.sid_map.contains(key) { c.seq = 0 }
             let _ = c.sid_map.insert(key, p.local_sid.clone())
         }
+        // Our sid can be in use again, for a row that came back: the word of the owner that the old one went is not about that.
+        if p.op == .Delete { let _ = c.sid_map.remove(place(p.table, theirs(c, p.table, p.local_sid))) }
         let _ = store.delete<planner.share.PendingChange>(sid_of(p))?
         let _ = store.set(c)?
         return ()

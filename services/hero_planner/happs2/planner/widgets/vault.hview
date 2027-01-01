@@ -11,8 +11,15 @@ component Vault(projects: [{}])
     let me = who.?value.orValue({})
     let path = door.?value.?mcp_path.orValue("")
     let rows = counts.?value.orValue([])
+    # What goes, as it is when it is asked; nothing while nobody asks.
+    state asked: {} = {}
+    action ask = call hero_planner.project.project_list_full()
+        on ok: shares(all=result)
+        on err: toast danger err.message
+    action shares(all: [{}]) = call hero_planner.share.share_home()
+        on ok: set asked = {all=all.map(p, p.name), lent=result.mine.filter(h, h.shared).map(h, h.name), had=result.shared.map(h, h.name)}
+        on err: toast danger err.message
     action reset = call hero_planner.system.system_reset()
-        confirm {title="Delete every project?", effect=string(size(projects)) + " projects go, with their plans, boards, people and money. Your to-dos stay. This cannot be undone.", verb="Delete all projects", type="Planner"}
         on ok
             toast (string(result) + " rows are deleted")
             reload counts
@@ -50,7 +57,14 @@ component Vault(projects: [{}])
         Row gap=2.5 width="fill" align=center
             Button "Add the example" icon="sparkles" disabled=(!me.?is_admin.orValue(false))
                 on click: emit example()
-            Button "Delete all projects" icon="trash_2" tone=danger busy=reset.running disabled=(!me.?is_admin.orValue(false) || size(projects) == 0)
-                on click: reset()
+            Button "Delete all projects" icon="trash_2" tone=danger busy=(ask.running || shares.running || reset.running) disabled=(!me.?is_admin.orValue(false) || size(projects) == 0)
+                on click: ask()
             if has(who.value) && !me.?is_admin.orValue(false)
                 Text "Only somebody who manages this Hero can do this." size=12.5 tone=mut
+    Confirm ("Delete " + string(size(asked.?all.orValue([]))) + " projects?") open=has(asked.all) verb="Delete all projects" type="Planner"
+        effect = "They go with their plans, boards, people and money. Your to-dos stay. This cannot be undone."
+        object = [["Projects", asked.?all.orValue([]).join(", ")]] + (size(asked.?lent.orValue([])) == 0 ? [] : [["Shared by you", asked.lent.join(", ") + ": the people on other Heroes lose it too"]]) + (size(asked.?had.orValue([])) == 0 ? [] : [["Shared with you", asked.had.join(", ") + ": your copy goes, the project of the owner stays"]])
+        on confirm
+            set asked = {}
+            reset()
+        on cancel: set asked = {}

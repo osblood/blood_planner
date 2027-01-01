@@ -126,3 +126,45 @@ test "project_foundry_push and project_foundry_pull validate required fields" {
         assert pull_no_path
     }
 }
+
+test "what item_take removes comes back by item_restore exactly as it was" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Capture, std.sys.Net.Live, std.tasks.PoolTasks, Router.At(rpcbin.Peer { r#service: "hero_router", path: "", session: [] }), sql.sqlite.Memory, store.Place.Is(CONTRACT, 0), rpcbin.Caller.Is(rpcbin.SessionInfo { rpc_session: rpcbin.Bin { bytes: [] }, box: true, ends_at: planner.at(0) }), planner.project.ProjectApi.Live, planner.plan.PlanApi.Live } {
+        store.make_tables()?
+        open_all()?
+        let p = sid_of(planner.project.ProjectApi.project_create(planner.project.ProjectCreateReq { name: "test_", lead: planner.project.MemberSpec { name: "Ada" } })?)
+        let d = load(p)?
+        let (board, ada) = (sid_of(d.boards[0]), sid_of(d.members[0]))
+        let card = store.set(planner.board.Card { project_sid: p.clone(), board_sid: board.clone(), code: "C1", column: "Doing", title: "paint", owner_sid: ada.clone(), position: 3.0 })?
+        let other = store.set(planner.board.Card { project_sid: p.clone(), board_sid: board.clone(), code: "C2", column: "Doing", title: "stays", owner_sid: "" })?
+        let need = store.set(planner.plan.Requirement { project_sid: p.clone(), code: "R1", title: "a key", owner_sid: "" })?
+        let _ = store.set(planner.plan.Link { project_sid: p.clone(), from_kind: .Card, from_sid: card.clone(), rel: .About, to_kind: .Requirement, to_sid: need.clone() })?
+        let _ = store.set(planner.plan.Note { project_sid: p.clone(), item_kind: .Card, item_sid: card.clone(), author_sid: ada.clone(), body: "red" })?
+        let booked = store.set(planner.resource.Booking { project_sid: p.clone(), item_kind: .Card, item_sid: card.clone(), target_sid: ada.clone(), amount: 2.5 })?
+        let _ = store.set(planner.money.Entry { project_sid: p.clone(), title: "her days", amount: 1234.56, currency: "EUR", date: at(1800000000), booking_sid: booked, center_sid: "", resource_sid: "" })?
+        let _ = store.set(planner.code.CodeLink { project_sid: p.clone(), item_kind: .Card, item_sid: card.clone(), repo: "doors" })?
+        let _ = store.set(planner.project.Decision { project_sid: p.clone(), date: at(1800000000), title: "first the door", about: [item(.Card, card)] })?
+        let row = get_project(p)?
+        row.focus.now = [item(.Card, card)]
+        let _ = store.set(row)?
+        let before = std.json.encode(load(p)?)
+        let rows = planner.plan.PlanApi.item_take(item(.Card, card))?
+        let gone = load(p)?
+        assert gone.cards.len() == 1 && gone.entries.len() == 0 && gone.bookings.len() == 0 && gone.links.len() == 0 && gone.notes.len() == 0 && gone.code_links.len() == 0
+        assert planner.plan.PlanApi.item_restore(rows)? == 6
+        assert sorted_rows(std.json.encode(load(p)?)) == sorted_rows(before)
+        // Once is enough, and nothing else was touched.
+        assert (try { planner.plan.PlanApi.item_restore(rows)?; "" } catch { rpcbin.Fault { text, .. } => text }).contains("there already")
+        assert store.exists<planner.board.Card>(other)?
+        // Its board went meanwhile: then it cannot stand anywhere.
+        let again = planner.plan.PlanApi.item_take(item(.Card, card))?
+        let whole = planner.plan.PlanApi.item_take(item(.Board, board))?
+        assert (try { planner.plan.PlanApi.item_restore(again)?; "" } catch { rpcbin.Fault { text, .. } => text }).contains("gone too")
+        // A board comes back with its cards, and then the card can too.
+        assert planner.plan.PlanApi.item_restore(whole)? == 2 && planner.plan.PlanApi.item_restore(again)? == 6
+        assert sorted_rows(std.json.encode(load(p)?)) == sorted_rows(before)
+        assert store.index_is_whole("board", ["board", "card"])?
+    }
+}
+
+/// The order of the rows is that in which they were last written.
+priv fn sorted_rows(text: str) -> str { let parts = [x.clone() for x in text.split("},{")]; parts.sort(); std.text.join(parts, "},{") }

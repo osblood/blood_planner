@@ -133,6 +133,29 @@ priv fn both_ways() needs { std.sys.Clock, std.sys.Random, std.sys.Stdio, planne
         sync(sid_of(c))?
         assert titled(mine()?, "3rd").sid is .Some(_) && mine()?.len() == 2 && sid_of(titled(mine()?, "never close")) == made
 
+        // What he removes and puts back is there on both sides: before Ann heard of it, and after.
+        for heard in [false, true] {
+            let seen = look_before()?
+            let was = load(c.project_sid)?
+            let _ = store.delete<planner.plan.Milestone>(made)?
+            note_writes(seen, "", "")?
+            let rows = rows_gone(was, load(c.project_sid)?)?
+            if heard { sync(sid_of(c))?; assert AnnDoes.has()?.len() == 1 }
+            let before = look_before()?
+            assert put_rows_back(rows)? == 1
+            note_writes(before, "", "")?
+            sync(sid_of(c))?
+            sync(sid_of(c))?
+            assert waiting()?.len() == 0 && refusals()?.len() == 0 && mine()?.len() == 2 && sid_of(titled(mine()?, "never close")) == made
+            assert AnnDoes.has()?.len() == 2 && titled(AnnDoes.has()?, "never close").sid is .Some(_)
+            // And what Ann changes in it still arrives.
+            let x = titled(AnnDoes.has()?, "never close")
+            x.code = if heard { "M8" } else { "M7" }
+            let _ = AnnDoes.writes(x)?
+            sync(sid_of(c))?
+            assert mine()?.len() == 2 && titled(mine()?, "never close").code == (if heard { "M8" } else { "M7" })
+        }
+
         // He removes the one, and what he does not know of is no matter.
         bob_removes(made)?
         AnnDoes.removes(sid_of(titled(AnnDoes.has()?, "never close")))?

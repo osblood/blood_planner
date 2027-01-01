@@ -7,7 +7,7 @@ repos, reports, links from outside, and what was deleted or typed and not saved.
 It opens the happ in this repo, not the one in the running program. Everything it makes starts with test_, and it takes that away again.
 It looks at sharing, and never sends an invitation, makes an issue, or deletes all projects.
 """
-import glob, http.client, json, os, shutil, socket, sys
+import glob, http.client, json, os, shutil, socket, sys, time
 
 from window_test import Ui, Window, happ
 
@@ -15,8 +15,6 @@ NAME, ME = "test_planner_more", f"test_more_{os.getpid()}"
 DOWNLOADS, REPORTS = os.path.expanduser("~/Downloads"), os.path.expanduser("~/hero/var/hero_planner/reports/system")
 # What the test put among the downloads.
 SAVED = []
-# What a row that came back may have different.
-MOVES = ("sid", "created_at", "updated_at", "position")
 
 
 class Router(http.client.HTTPConnection):
@@ -64,13 +62,14 @@ def use(w):
     w.lacks("is deleted")
     truth(w, lambda: mine(ask("todo.todo_list_full"), "title")[0]["todo_list_sid"] == kept, "the to-do came back outside its list")
     w.picture("lists")
-    # A project: what is typed and not saved can come back.
+    # A project: what is typed and not saved is not lost by a press.
     w.click("Projects")
     w.click("New project")
     w.write("Name", ME)
     w.click("Cancel")
-    w.sees("What you changed is not saved")
-    w.click("Undo")
+    w.sees("The project is not saved")
+    w.click("Cancel", last=True)
+    w.lacks("The project is not saved")
     w.sees("New project", ME)
     w.click("Create")
     w.sees("Backlog")
@@ -128,6 +127,8 @@ def use(w):
     truth(w, lambda: whole(f"{ME} template")["project"]["template"], "it is no template")
     w.click("Projects")
     w.sees("Templates", f"{ME} template")
+    from_template(w)
+    w.click("Projects")
     w.click("From a file")
     w.write("Paste it here", json.dumps({"project": {"name": f"{ME} file"}}))
     w.click("Import")
@@ -138,7 +139,7 @@ def use(w):
 
 
 def cards(w):
-    """The menu of a card; one that is deleted comes back with its steps, its links and its repo."""
+    """The menu of a card, one that is dropped where it was, and one that is made once, whatever happens halfway."""
     w.click("Board")
     w.click("Card")
     w.write("What is it about?", "Paint the door")
@@ -151,27 +152,87 @@ def cards(w):
     w.picture("card_menu")
     w.click("Move to Review")
     truth(w, lambda: [c["column"] for c in whole(ME)["cards"]] == ["Review"], "the card is not in Review")
+    # Dropped where it was: nothing is sent, so no row is written.
+    was = whole(ME)["cards"]
+    _, x, y, *_ = w.find("button", "Paint the door")
+    w.ui("ui_drag", x=int(x) + 40, y=int(y) + 20, to_x=int(x) + 60, to_y=int(y) + 24)
+    time.sleep(1.2)
+    assert whole(ME)["cards"] == was, "a card that stayed was written"
+    # A column may be called anything. It is gone when the card is made: the card is there, but not in its place.
+    board = whole(ME)["boards"][0]
+    odd = [{**board["columns"][0], "name": "a|b", "done": False}] + board["columns"]
+    def columns(now): ask("board.board_set", data={**board, "columns": now})
+    columns(odd)
+    w.ui("ui_key", keys=["cmd+r"])
+    w.click("Add a card to a|b")
+    w.write("What is it about?", "Only once")
+    columns(board["columns"])
+    w.click("Create")
+    w.sees("has no column `a|b`")
+    columns(odd)
+    w.ui("ui_key", keys=["cmd+s", "cmd+s"])
+    w.lacks("New card")
+    once = [c for c in whole(ME)["cards"] if c["title"] == "Only once"]
+    assert [(c["column"], c["code"]) for c in once] == [("a|b", "C2")], f"not one card in its column: {once}"
+    # And pressed twice when nothing is wrong.
+    w.click("Add a card to a|b")
+    w.write("What is it about?", "Pressed twice")
+    w.ui("ui_key", keys=["cmd+s", "cmd+s"])
+    w.lacks("New card")
+    time.sleep(1)
+    more = [c for c in whole(ME)["cards"] if c["title"] == "Pressed twice"]
+    assert len(more) == 1, f"two presses made {len(more)} cards"
+    for c in once + more: ask("plan.item_remove", item={"kind": "card", "sid": c["sid"]})
+    columns(board["columns"])
+
+
+def from_template(w):
+    """A project from a template keeps its purpose and its currency, unless another is given."""
+    row = whole(f"{ME} template")["project"]
+    ask("project.project_set", data={**row, "currency": "CHF", "purpose": {**row["purpose"], "statement": "Doors for all"}})
+    for name, why, currency in ((f"{ME} plain", "", ""), (f"{ME} other", "Windows", "usd")):
+        w.click("Projects")
+        w.ui("ui_key", keys=["cmd+r"])
+        w.click("New project")
+        w.write("Name", name)
+        if why: w.write("The purpose, in one sentence", why)
+        if currency: w.write("EUR, or that of", currency)
+        w.click("An empty project")
+        w.click(f"{ME} template", "list item")
+        w.click("Create")
+        w.sees("Backlog")
+        p = whole(name)["project"]
+        assert (p["purpose"]["statement"], p["currency"], p["template"]) == (why or "Doors for all", currency.upper() or "CHF", False), p
+
+
+def undo(w):
+    """A card that is deleted comes back exactly as it was, with the money that was booked on it, also when another project is open."""
     p = whole(ME)
-    old, project = p["cards"][0], p["project"]["sid"]
-    ask("code.code_link_set", data={"project_sid": project, "item_kind": "card", "item_sid": old["sid"], "repo": "test_no_such_repo", "path": "", "milestone": "", "issue": 0, "note": "test"})
-    # The happ has to know of it too.
+    card, project, who = p["cards"][0], p["project"]["sid"], p["members"]
+    about = [{"kind": "card", "sid": card["sid"]}]
+    booked = ask("resource.booking_set", data={"project_sid": project, "item_kind": "card", "item_sid": card["sid"], "target": "member", "target_sid": who[0]["sid"] if who else "", "amount": 2.5, "unit": "day", "note": ""})
+    ask("money.entry_set", data={"project_sid": project, "title": "Two days", "note": "", "kind": "cost", "state": "done", "amount": 1234.56, "currency": "EUR", "center_sid": "", "resource_sid": "", "booking_sid": booked, "reference": "", "date": 1800000000})
+    ask("code.code_link_set", data={"project_sid": project, "item_kind": "card", "item_sid": card["sid"], "repo": "test_no_such_repo", "path": "", "milestone": "", "issue": 0, "note": "test"})
+    ask("plan.note_set", data={"project_sid": project, "item_kind": "card", "item_sid": card["sid"], "author_sid": "", "body": "red"})
+    ask("project.decision_set", data={"project_sid": project, "date": 1800000000, "title": "First the door", "note": "", "kind": "other", "by": [], "about": about})
+    row = whole(ME)["project"]
+    ask("project.project_set", data={**row, "focus": {**row["focus"], "now": about}})
+    def rows(): return {k: sorted(v, key=lambda r: r["sid"]) if isinstance(v, list) else v for k, v in whole(ME).items()}
+    was = rows()
     w.click("Projects")
     w.click(ME)
     w.click("Board")
     w.click("Actions for Paint the door")
     w.click("Delete")
-    truth(w, lambda: whole(ME)["cards"] == [] and whole(ME)["code_links"] == [], "the card is not deleted")
+    w.sees("Delete “Paint the door”?")
+    assert rows() == was, "the card went before it was asked"
+    w.click("Delete", last=True)
+    truth(w, lambda: [len(rows()[k]) for k in ("cards", "bookings", "code_links", "notes")] == [0, 0, 0, 0] and "Two days" not in str(rows()), "the card is not deleted")
+    w.click(f"{ME} file")
     w.click("Undo")
-    w.sees("It is back", "Paint the door")
-    def same():
-        p = whole(ME)
-        new = p["cards"][0]
-        assert {k: v for k, v in new.items() if k not in MOVES} == {k: v for k, v in old.items() if k not in MOVES}, (old, new)
-        assert [l for l in p["links"] if new["sid"] in (l["from_sid"], l["to_sid"])], "the card came back without its link"
-        assert [c["item_sid"] for c in p["code_links"]] == [new["sid"]], "the card came back without its repo"
-    w.wait(same)
-    ask("code.code_link_delete", sid=whole(ME)["code_links"][0]["sid"])
-
+    w.sees("It is back")
+    now = rows()
+    for k in was: assert now[k] == was[k], f"{k} came back different:\n{was[k]}\n{now[k]}"
 
 def repos(w):
     """A repo is linked and unlinked. It need not be there: then it says so."""
@@ -260,7 +321,7 @@ def linked(ui, hnav, w):
     w.click("This planner")
     w.sees("/local/hero_planner/mcp", "What it holds", "Milestones")
     w.click("Delete all projects")
-    w.sees("Type Planner to go on")
+    w.sees("Type Planner to go on", *(p["name"] for p in ask("project.project_list_full")))
     w.picture("planner")
     w.click("Cancel")
     w.lacks("Type Planner to go on")
@@ -282,6 +343,7 @@ if __name__ == "__main__":
         try:
             use(w)
             linked(ui, hnav, w)
+            undo(w)
         except BaseException:
             w.picture("failed")
             raise

@@ -10,6 +10,13 @@ pub layer PlanApi.Live: PlanApi needs { sql.Db, store.Place, std.sys.Clock } {
         let project = planner.project_of(item)?
         remove(item, project)?
     }
+    fn item_take(item: planner.project.ItemRef) -> str fails { rpcbin.Fault } {
+        let project = planner.project_of(item)?
+        let was = planner.load(project)?
+        let _ = remove(item, project)?
+        planner.rows_gone(was, planner.load(project)?)?
+    }
+    fn item_restore(rows: str) -> u32 fails { rpcbin.Fault } { planner.put_rows_back(rows)? }
 }
 
 /// Removes an item with everything that is only there because of it.

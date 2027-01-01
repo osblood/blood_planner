@@ -5,13 +5,14 @@ component BoardPage(d: {})
     bind board: string = ""
     event open(sid: string, at: string)
     event changed()
-    event removed(row: {})
+    event removed(rows: string)
     let b = d.boards.filter(b, board == "" || b.sid == board).first().orValue({})
     let ends = b.?columns.orValue([]).filter(k, k.done).map(k, k.name)
 
     # A card keeps its place by its number, so all that come after it are counted anew.
     action move(card: string, column: string, place: int) = local
-        do: arrange(todo=moves(cards_in(d, b.sid, column), row_of(d.cards, card), column, place))
+        do
+            if !stays(cards_in(d, b.sid, column), card, place): arrange(todo=moves(cards_in(d, b.sid, column), row_of(d.cards, card), column, place))
     action arrange(todo: [{}]) = call hero_planner.board.card_move(req=todo[0])
         on ok
             if size(todo) > 1
@@ -22,8 +23,9 @@ component BoardPage(d: {})
             toast danger err.message
             emit changed()
 
-    action remove(row: {}) = call hero_planner.plan.item_remove(item={kind="card", sid=row.sid})
-        on ok: emit removed(row=row)
+    action remove(row: {}) = call hero_planner.plan.item_take(item={kind="card", sid=row.sid})
+        confirm {title="Delete “" + text.end(row.title, 40) + "”?", effect="You can undo this for a few seconds.", verb="Delete"}
+        on ok: emit removed(rows=result)
         on err: toast danger err.message
 
     if !has(b.sid)
@@ -43,6 +45,9 @@ component BoardPage(d: {})
                     on open: emit open(sid=c.sid, at="")
                     on move: move(card=c.sid, column=to, place=size(cards_in(d, b.sid, to)))
                     on remove: remove(row=c)
+
+# Whether the card is there already: before itself, or before the one that comes after it.
+fn stays(list: [{}], card: string, place: int) -> bool = cel.bind(was, list.map(c, c.sid).indexOf(card), was >= 0 && (place == was || place == was + 1))
 
 # What is to be sent so that `card` stands before the one that is at `place` now.
 fn moves(list: [{}], card: {}, column: string, place: int) -> [{}] = cel.bind(was, list.map(c, c.sid).indexOf(card.sid), \

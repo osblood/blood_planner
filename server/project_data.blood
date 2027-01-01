@@ -137,3 +137,68 @@ pub fn drop_item(kind: planner.project.ItemKind, sid: str) -> bool needs { sql.D
         .Decision => store.delete<planner.project.Decision>(sid)?,
     }
 }
+
+// ── what was deleted comes back ──────────────────────────────────────────
+
+/// The rows that are in `was` and not in `is`, as an export with only those.
+pub fn rows_gone(was: ProjectData, is: ProjectData) -> str fails { rpcbin.Fault } {
+    let tables: Map<str, Vec<str>> = Map.new()
+    for w in differences(was, is)? {
+        if w.op != .Delete { continue }
+        let table = table_word(w.table)
+        let rows = (tables.lookup(table) ?? []).clone()
+        rows.push(w.before.clone())
+        let _ = tables.insert(table, rows)
+    }
+    let parts: Vec<str> = ["\"project\":${std.json.encode(was.project)}"]
+    for (table, rows) in tables.entries() { parts.push("\"$table\":[${std.text.join(rows, ",")}]") }
+    "{${std.text.join(parts, ",")}}"
+}
+
+/// Writes them again under the sids they had: whatever still names them is right again. The project itself stays as it is.
+pub fn put_rows_back(text: str) -> u32 needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    let d = read_export(text)?
+    let project = sid_of(d.project)
+    let _ = get_project(project)?
+    let n: u32 = 0
+    // What is pointed at comes first.
+    n += put_all_back(d.members, project)?
+    n += put_all_back(d.cost_centers, project)?
+    n += put_all_back(d.beneficiaries, project)?
+    n += put_all_back(d.measures, project)?
+    n += put_all_back(d.swots, project)?
+    n += put_all_back(d.milestones, project)?
+    n += put_all_back(d.requirements, project)?
+    n += put_all_back(d.deliverables, project)?
+    n += put_all_back(d.boards, project)?
+    n += put_all_back(d.cards, project)?
+    n += put_all_back(d.resources, project)?
+    n += put_all_back(d.bookings, project)?
+    n += put_all_back(d.revenue_centers, project)?
+    n += put_all_back(d.entries, project)?
+    n += put_all_back(d.code_links, project)?
+    n += put_all_back(d.links, project)?
+    n += put_all_back(d.notes, project)?
+    n += put_all_back(d.decisions, project)?
+    if n == 0 { fail store.refused("there is nothing in it to put back") }
+    n
+}
+
+priv fn put_all_back<T: store.Row + store.Obin + Part>(rows: Vec<T>, project: str) -> u32 needs { sql.Db, store.Place } fails { rpcbin.Fault } {
+    let (domain, kind) = (store.Row.domain<T>(), store.Row.kind<T>())
+    for x in rows {
+        let sid = store.Row.sid(x)
+        store.need_sid(sid)?
+        if Part.project(x) != project { fail store.refused("$kind `$sid` is of another project") }
+        store.Row.check(x)?
+        try {
+            if store.is_there(kind, sid)? { fail store.refused("$kind `$sid` is there already") }
+            for p in store.Row.points(x) { for to in p.sids { if to.len() > 0 && !store.is_there(p.kind, to)? { fail store.refused("it cannot come back: ${p.field} names a ${p.title} that is gone too") } } }
+            store.put_row(domain, store.Row.index_fields<T>(), kind, sid, store.row_bytes(x), store.Row.cells(x))?
+        } catch {
+            rpcbin.Fault { status, code, text, data } => fail rpcbin.Fault { status, code, text, data },
+            e => fail store.broken(e),
+        }
+    }
+    rows.len().to_u32()
+}

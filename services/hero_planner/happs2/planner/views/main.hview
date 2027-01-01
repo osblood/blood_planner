@@ -55,9 +55,9 @@ let projects = everything.filter(p, !p.template)
 let templates = everything.filter(p, p.template)
 let tasks = urgent_first(todos.?value.orValue([]))
 let p = everything.filter(p, p.sid == sid).first().orValue({})
-let read = json.decode(whole.?value.orValue("{}"), Data).orValue({})
+let read = json.decode(whole.?fresh.orValue("{}"), Data).orValue({})
 let ready = read.?project.?sid.orValue("") == sid && sid != ""
-let d = ready ? sorted(read).merge({states=states.?value.orValue([]), load=load.?value.orValue([]), months=months.?value.orValue([]), me=people.?value.orValue([]).filter(m, m.me).map(m, m.member_sid).first().orValue("")}) : {}
+let d = ready ? sorted(read).merge({states=states.?fresh.orValue([]), load=load.?fresh.orValue([]), months=months.?fresh.orValue([]), me=people.?fresh.orValue([]).filter(m, m.me).map(m, m.member_sid).first().orValue("")}) : {}
 # A link or a signal can point at what somebody else deleted since.
 let missing = in_project && ready && edit.kind != "" && edit.sid != "" && !(edit.kind in ["todo", "todo_list"]) && !has(row_of(rows(edit.kind, d, tasks), edit.sid).sid)
 let homes = home.?value.?mine.orValue([]) + home.?value.?shared.orValue([])
@@ -101,27 +101,16 @@ action example = call hero_planner.system.system_demo_project()
         refresh()
         visit(to=result, on="overview")
         toast success "The example is ready\nLook around, and delete it when you are done."
-# A card or another item that was deleted gets a new number; what was tied to the old one is tied to that.
-action bring_back(kind: string, row: {}, more: [{}]) = rpc(service="hero_planner", domain=domain(kind), method=kind + "_set", params=json.encode({data=row.merge({sid=null})}))
-    on ok: tie_again(of=json.decode(result, string).orValue(""), todo=more)
-    on err: toast danger err.message
-action tie_again(of: string, todo: [{}]) = local
-    do
-        if size(todo) == 0
-            toast success "It is back"
-            refresh()
-        else
-            tie_one(of=of, todo=todo)
-action tie_one(of: string, todo: [{}]) = rpc(service="hero_planner", domain=todo[0].domain, method=todo[0].method, params=json.encode({data=todo[0].data.merge({sid=null}).merge({todo[0].at: of})}))
-    on ok: tie_again(of=of, todo=todo.slice(1))
-    on err
-        toast danger err.message
+# `rows` is all that went with an item, as the service gave it; it knows itself of which project that is.
+action bring_back(rows: string) = call hero_planner.plan.item_restore(rows=rows)
+    on ok
+        toast success "It is back"
         refresh()
-action deleted(kind: string, row: {}) = local
+    on err: toast danger err.message
+action deleted(rows: string) = local
     do
-        if kind == "todo": set gone = row; set gone_at = int(ui.now)
-        if kind != "todo" && undoable(kind): toast "Deleted" action "Undo": bring_back(kind=kind, row=row, more=lost_with(d, kind, row.sid))
-        if !undoable(kind): toast "Deleted"
+        if rows != "": toast "Deleted" action "Undo": bring_back(rows=rows)
+        if rows == "": toast "Deleted"
         refresh()
 action restore = call hero_planner.todo.todo_set(data=gone.merge({sid=null}))
     on ok
@@ -205,7 +194,7 @@ else
                     on open: open(kind=kind, of=sid, at=at)
                     on changed: refresh()
                     on visit: visit(to=to, on="overview")
-                    on removed: deleted(kind=kind, row=row)
+                    on removed: deleted(rows=rows)
                     on attach
                         set found_for = {kind=kind, sid=sid}
                         set finding = true
@@ -227,8 +216,8 @@ if !missing && edit.kind != "" && (ready || edit.kind == "todo" || edit.sid == "
         on typed: set left = has(draft.form) ? {edit=edit, draft=draft, project=(in_project ? sid : "")} : {}
         on close
             set left = {}
-            if has(draft.form): toast "What you changed is not saved" action "Undo": resume(was=edit, draft=draft)
             open(kind="", of="", at="")
+            if half: refresh()
         on saved
             set left = {}
             open(kind="", of="", at="")
@@ -239,7 +228,8 @@ if !missing && edit.kind != "" && (ready || edit.kind == "todo" || edit.sid == "
         on removed
             set left = {}
             open(kind="", of="", at="")
-            deleted(kind=kind, row=row)
+            if kind == "todo": set gone = row; set gone_at = int(ui.now)
+            if kind != "todo": deleted(rows=rows)
             if kind == "todo_list": set todo_list = ""
             if kind == "project"
                 set page = "projects"

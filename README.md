@@ -45,7 +45,9 @@ shared between two Blood planners, and not with a Rust one.
   gives a sign that there is something. So a lost call loses nothing.
 - `guest` is the only domain that another Hero can call. The router proves who that is; a stranger hears the same as
   for a project that does not exist. Only allowed contacts of `blood_communicator` are invited, on both sides.
-- `guest` and `peers` (invitations, and calls that wait) are the only schemas here that are not from hero_planner.
+- `guest` and `peers` (invitations, and calls that wait) are the only schemas here that are not from hero_planner. Of our own
+  are also `plan.item_take` and `plan.item_restore` (an item that is deleted, and comes back with all that went with it
+  under the same sids), and in `project` the methods for HFlow and Foundry: `make contract` would take these away.
 
 | Different from Rust | |
 |---|---|

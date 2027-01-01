@@ -13,4 +13,6 @@ service PlanService {
 
   link_add(req: LinkAddReq)          -> Link # idempotent: the same link twice returns the first
   item_remove(item: project:ItemRef) -> u32  # deletes any item with its links, notes, bookings, code links; returns rows deleted
+  item_take(item: project:ItemRef)   -> str  # the same as item_remove, and gives all the rows that went, for item_restore
+  item_restore(rows: str)            -> u32  # puts back what item_take gave, all of it under the same sids, or nothing; returns rows written
 }

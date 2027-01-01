@@ -6,9 +6,8 @@ import "widgets/parts"
 component Stages(d: {})
     event open(kind: string, sid: string, at: string)
     event changed()
-    state to: string = ""
     # Only the state goes over the row as it is now.
-    action move(of: string) = call hero_planner.plan.milestone_get(sid=of)
+    action move(of: string, to: string) = call hero_planner.plan.milestone_get(sid=of)
         on ok: put(row=result.merge({state=to}))
         on err: toast danger err.message
     action put(row: {}) = call hero_planner.plan.milestone_set(data=row)
@@ -16,9 +15,7 @@ component Stages(d: {})
         on err: toast danger err.message
     Board d.milestones as m key="sid" columns=["planned", "in_progress", "done", "cancelled"] group="state" card_h=96 min_h=300
         on move
-            if key != "" && row_of(d.milestones, key).state != column && !move.running && !put.running
-                set to = column
-                move(of=key)
+            if key != "" && row_of(d.milestones, key).state != column: move(of=key, to=column)
         head name
             Row gap=2 pad_x=1.5 height=30 width="fill" align=center
                 Dot {planned="accent", in_progress="warning", done="success"}[?name].orValue("danger")

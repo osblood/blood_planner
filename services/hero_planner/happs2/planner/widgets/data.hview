@@ -62,13 +62,9 @@ fn in_milestone(d: {}, kind: string, sid: string, milestone: string) -> bool = l
 
 # ---- what was deleted, and comes back ----
 
-fn undoable(kind: string) -> bool = kind in ["todo", "card", "swot", "entry"]
-# All that goes with an item, as the calls that bring it back once the row itself has its new number.
-fn lost_with(d: {}, kind: string, sid: string) -> [{}] = \
-    d.links.filter(l, l.from_kind == kind && l.from_sid == sid || l.to_kind == kind && l.to_sid == sid).map(l, {domain="plan", method="link_set", data=l, at=(l.from_kind == kind && l.from_sid == sid ? "from_sid" : "to_sid")}) \
-    + d.notes.filter(x, x.item_kind == kind && x.item_sid == sid).map(x, {domain="plan", method="note_set", data=x, at="item_sid"}) \
-    + d.bookings.filter(x, x.item_kind == kind && x.item_sid == sid).map(x, {domain="resource", method="booking_set", data=x, at="item_sid"}) \
-    + d.code_links.filter(x, x.item_kind == kind && x.item_sid == sid).map(x, {domain="code", method="code_link_set", data=x, at="item_sid"})
+# The service gives all that went with an item, and puts it back under the same numbers. A to-do comes back as a new one.
+fn undoable(kind: string) -> bool = !(kind in ["project", "todo_list"])
+
 
 # ---- the order of rows ----
 

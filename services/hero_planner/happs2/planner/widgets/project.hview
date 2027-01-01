@@ -16,7 +16,7 @@ component ProjectPage(p: {}, d: {}, home: {} = {})
     event changed()
     event attach(kind: string, sid: string)
     event visit(to: string)
-    event removed(kind: string, row: {})
+    event removed(rows: string)
     let tabs = [["overview", "Overview"], ["board", "Board"], ["plan", "Plan"], ["swot", "SWOT"], ["people", "People"], ["money", "Money"], ["code", "Code"], ["report", "Report"]]
     # What the button at the top right makes on each tab.
     let new = {plan={kind="milestone", label="Milestone"}, swot={kind="swot", label="SWOT item"}, people={kind="member", label="Person"}, money={kind="entry", label="Entry"}}[?tab].orValue({kind="card", label="Card"})
@@ -54,7 +54,7 @@ component ProjectPage(p: {}, d: {}, home: {} = {})
         BoardPage d board<=>board
             on open: emit open(kind="card", sid=sid, at=at)
             on changed: emit changed()
-            on removed: emit removed(kind="card", row=row)
+            on removed: emit removed(rows=rows)
     elif tab == "plan"
         Plan d
             on open: emit open(kind=kind, sid=sid, at=at)

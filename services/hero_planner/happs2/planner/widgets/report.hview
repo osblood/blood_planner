@@ -14,12 +14,14 @@ component Report(p: {})
     action fetch(path: string) = call hero_planner.report.report_download(path=path)
         on ok: save {name=result.filename, data=result.content_base64}
         on err: toast danger err.message
+    # Never the one kind under the name of the other.
+    let now = text.?fresh.orValue("")
     let files = [{name="PDF", path=made.?pdf_path.orValue("")}, {name="Word", path=made.?docx_path.orValue("")}, {name="Ebook", path=made.?ebook_path.orValue("")}].filter(f, f.path != "")
     Row gap=3 width="fill" align=center wrap=true
         Segmented ["weekly", "status", "full"] labels=["This week", "Status", "Everything"] value<=>kind
             on change: set made = {}
         Text {weekly="What needs attention, what was decided, what comes next", status="From purpose to money, for a board or a funder"}[?kind].orValue("Every item, link and entry") size=12.5 tone=mut fill=true
-        CopyButton text.?value.orValue("") label="Copy" what="the report" size=sm disabled=(text.?value.orValue("") == "")
+        CopyButton now label="Copy" what="the report" size=sm disabled=(now == "")
         Button (build.running ? "Making the files…" : "Make files") icon="file_text" size=sm busy=build.running
             on click: build()
     if size(files) > 0
@@ -29,8 +31,8 @@ component Report(p: {})
                 for f in files key f.name
                     Button f.name icon="download" size=sm disabled=fetch.running
                         on click: fetch(path=f.path)
-                Button "Markdown" icon="download" size=sm disabled=(text.?value.orValue("") == "")
-                    on click: save {name=kind + "_report.md", text=text.value}
+                Button "Markdown" icon="download" size=sm disabled=(now == "")
+                    on click: save {name=kind + "_report.md", text=now}
     LoadError of=text title="The report could not be made" retry=true
         on retry: reload text
     if text.?value.orValue("") != ""

@@ -59,8 +59,8 @@ fn head_field(kind: string) -> string = kind in ["project", "member", "cost_cent
 # A new row. `at` is what it is made for: a column, a side of the SWOT, or an item to link it with.
 fn blank(kind: string, at: string, d: {}, board: string) -> {} = cel.bind(me, d.?me.orValue(""), cel.bind(b, d.?boards.orValue([]).filter(b, b.sid == (at.contains("|") ? at.split("|").first().orValue("") : board == "" ? b.sid : board)).first().orValue({sid="", columns=[]}), \
     (kind in ["project", "todo", "todo_list"] ? {} : {project_sid=d.project.sid}).merge({
-        "project": {name="", description="", currency="EUR", why="", lead="", from_template=""}, \
-        "card": {code="", title="", notes="", owner_sid=me, due=null, checklist=[], board_sid=b.sid, column=(at.contains("|") ? at.split("|").last().orValue("") : size(b.columns) > 0 ? b.columns[0].name : "")}, \
+        "project": {name="", description="", currency="", why="", lead="", from_template=""}, \
+        "card": {code="", title="", notes="", owner_sid=me, due=null, checklist=[], board_sid=b.sid, column=(at.contains("|") ? at.substring(at.indexOf("|") + 1) : size(b.columns) > 0 ? b.columns[0].name : "")}, \
         "milestone": {code="", title="", description="", owner_sid=me, state="planned", kind="release", budget=null, target_date=int(ui.now) + 30 * 86400}, \
         "deliverable": {code="", title="", description="", owner_sid=me, state="planned", kind="release", version="", start=null, due=null, checklist=[]}, \
         "requirement": {code="", title="", description="", owner_sid=me, state="open", kind="function", priority="should", due=null, criteria=[]}, \
@@ -76,12 +76,12 @@ fn rows(kind: string, d: {}, todos: [{}]) -> [{}] = kind == "todo" ? todos : kin
     {card=d.?cards, milestone=d.?milestones, deliverable=d.?deliverables, requirement=d.?requirements, swot=d.?swots, member=d.?members, entry=d.?entries, cost_center=d.?cost_centers, revenue_center=d.?revenue_centers}[kind].orValue([])
 
 component Editor(kind: string, sid: string, at: string = "", project: {} = {}, d: {} = {}, todos: [{}] = [], board: string = "", draft: {} = {})
-    # `draft` is what was changed and not saved: given back, the panel goes on with it.
-    event close(draft: {})
-    # The same while it is being typed, so that it is there when the window goes.
+    # `half`: it is there already, but not all of it was saved.
+    event close(half: bool)
+    # What is changed and not saved, while it is being typed: given back as `draft`, the panel goes on with it.
     event typed(draft: {})
     event saved(kind: string, sid: string, fresh: bool)
-    event removed(kind: string, row: {})
+    event removed(kind: string, row: {}, rows: string)
     let fresh = sid == ""
     let row = fresh ? blank(kind, at, d, board) : row_of(rows(kind, d, todos), sid)
     let had = fresh || !has(d.links) ? [] : linked(d, kind, sid)
@@ -95,32 +95,53 @@ component Editor(kind: string, sid: string, at: string = "", project: {} = {}, d
     state more: bool = false
     state error: string = ""
     state sure: bool = false
+    # Saving is more than one call. It can stop halfway: the next time it goes on with what is there.
+    state busy: bool = false
+    state done: bool = false
+    state made: string = draft.?made.orValue("")
+    state code: string = draft.?code.orValue("")
+    state tied: [{}] = draft.?tied.orValue(had)
 
     # Only what was changed goes over the row as it is now, so what somebody else changed stays.
     let empty_is_none = shown.filter(f, f[2] == "maybe").map(f, f[0])
     let numbers = shown.filter(f, f[2] == "number").map(f, f[0]) + empty_is_none
     let typed = form.merge(numbers.transformMapEntry(i, n, {n: plain(form[n]) != "" ? double(plain(form[n])) : n in empty_is_none ? null : 0.0}))
-    let changes = typed.keys().filter(k, typed[k] != first.form[?k].orValue(null) && !(k in ["why", "lead"]) && !(kind == "card" && k == "column")).transformMapEntry(i, k, {k: typed[k]})
+    let changes = typed.keys().filter(k, (fresh || typed[k] != first.form[?k].orValue(null)) && !(k in ["why", "lead", "from_template"]) && !(fresh && k in ["code", "currency"] && typed[k] == "") && !(!fresh && kind == "card" && k == "column")).transformMapEntry(i, k, {k: typed[k]})
     let wrong = form[name].trim() == "" ? "Give it a " + name + " first." : numbers.exists(n, !plain(form[n]).matches("^[0-9]*[.]?[0-9]*$")) ? "The amount must be a number of zero or more." : ""
 
     action save = local
+        do
+            if !busy: start()
+    action failed(text: string) = local
+        do
+            set busy = false
+            set error = text
+    action start = local
         do
             # A step that was typed and not added is meant to be there.
             if step.trim() != "": add_step()
             set error = wrong
             if wrong != "": focus "title"
-            if wrong == "" && !fresh: read()
-            if wrong == "" && fresh && kind == "project": create()
-            if wrong == "" && fresh && kind in ["card", "milestone", "deliverable", "requirement", "swot"]: number()
-            if wrong == "" && fresh && kind in ["member", "entry", "cost_center", "revenue_center", "todo", "todo_list"]: write(data=typed)
-    let unsaved = form == first.form && links == first.links && step == "" ? {} : {first=first, form=form, links=links, step=step}
+            if wrong == ""
+                set busy = true
+                if !fresh || made != ""
+                    read(of=(fresh ? made : sid))
+                elif kind == "project"
+                    create()
+                elif kind in ["card", "milestone", "deliverable", "requirement", "swot"] && !code.startsWith(letter)
+                    number()
+                else
+                    write(data=changes.merge(code == "" ? {} : {code=code}))
+    let letter = {card="C", milestone="M", deliverable="D", requirement="R", swot=form.?kind.orValue("").substring(0, 1).upperAscii()}[?kind].orValue("")
+    let unsaved = form == first.form && links == first.links && step == "" && made == "" ? {} : {first=first, form=form, links=links, step=step, made=made, code=code, tied=tied}
+    guard has(unsaved.form) && !done ("The " + noun(kind) + " is not saved")
     state told: {} = draft
     every 1s
-        if unsaved != told
+        if unsaved != told && !done
             set told = unsaved
             emit typed(draft=unsaved)
     action leave = local
-        do: emit close(draft=unsaved)
+        do: emit close(half=(made != ""))
     action add_step = local
         do
             if kind == "requirement"
@@ -129,43 +150,58 @@ component Editor(kind: string, sid: string, at: string = "", project: {} = {}, d
                 set form.checklist = form.checklist + [{text=step.trim(), done=false}]
             set step = ""
     action create = call hero_planner.project.project_create(req={name=form.name.trim(), description=form.description, currency=form.currency.trim(), lead={name=form.lead.trim()}, from_template=form.from_template})
-        on ok: write(data=result.merge({purpose=result.purpose.merge({statement=form.why})}))
-        on err: set error = err.message
-    action number = call hero_planner.project.project_code_next(req={project_sid=form.project_sid, kind=kind}.merge(kind == "swot" ? {prefix=form.kind.substring(0, 1).upperAscii()} : {}))
-        on ok: write(data=typed.merge({code=result}))
-        on err: set error = err.message
-    action read = rpc(service="hero_planner", domain=domain(kind), method=kind + "_get", params=json.encode({sid=sid}))
         on ok
-            if kind == "project" && form.why != first.form.why
+            set made = result.sid
+            over_row(row=result)
+        on err: failed(text=err.message)
+    # Only what was filled in goes over what the service made, which can come from a template.
+    action over_row(row: {}) = local
+        do: write(data=row.merge(changes).merge({name=form.name.trim()}).merge(form.currency.trim() == "" ? {} : {currency=form.currency.trim().upperAscii()}).merge(form.why.trim() == "" ? {} : {purpose=row.purpose.merge({statement=form.why.trim()})}))
+    action number = call hero_planner.project.project_code_next(req={project_sid=form.project_sid, kind=kind}.merge(kind == "swot" ? {prefix=form.kind.substring(0, 1).upperAscii()} : {}))
+        on ok
+            set code = result
+            write(data=changes.merge({code=result}))
+        on err: failed(text=err.message)
+    action read(of: string) = rpc(service="hero_planner", domain=domain(kind), method=kind + "_get", params=json.encode({sid=of}))
+        on ok
+            if kind == "project" && fresh
+                over_row(row=json.decode(result, Row).orValue({}))
+            elif kind == "project" && form.why != first.form.why
                 write(data=json.decode(result, Row).orValue({}).merge(changes).merge({purpose=json.decode(result, Row).orValue({}).purpose.merge({statement=form.why, changed_since_review=true})}))
             else
                 write(data=json.decode(result, Row).orValue({}).merge(changes))
-        on err: set error = err.message
+        on err: failed(text=err.message)
     action write(data: {}) = rpc(service="hero_planner", domain=domain(kind), method=kind + "_set", params=json.encode({data=data}))
         on ok
+            if fresh: set made = json.decode(result, string).orValue("")
             if kind == "card" && (fresh || form.column != first.form.column)
                 last(of=json.decode(result, string).orValue(""))
             else
                 tie(of=json.decode(result, string).orValue(""))
-        on err: set error = err.message
+        on err: failed(text=err.message)
     # Below the others of its column.
     action last(of: string) = call hero_planner.board.card_move(req={card_sid=of, column=form.column, position=-1})
         on ok: tie(of=of)
-        on err: set error = err.message
+        on err: failed(text=err.message)
     # Makes the links what the form says, one after the other.
     action tie(of: string) = local
-        do: link(of=of, todo=links.filter(x, !has_link(had, x)).map(x, {method="link_add", params={req=link_of(d.project.sid, {kind=kind, sid=of}, x)}}) + had.filter(x, !has_link(links, x)).map(x, {method="link_delete", params={sid=x.link}}))
+        do: link(of=of, todo=links.filter(x, !has_link(tied, x)).map(x, {method="link_add", x=x, params={req=link_of(form.project_sid, {kind=kind, sid=of}, x)}}) + tied.filter(x, !has_link(links, x)).map(x, {method="link_delete", x=x, params={sid=x.link}}))
     action link(of: string, todo: [{}]) = local
         do
             if size(todo) == 0
+                set done = true
                 emit saved(kind=kind, sid=of, fresh=fresh)
             else
                 send_link(of=of, todo=todo)
     action send_link(of: string, todo: [{}]) = rpc(service="hero_planner", domain="plan", method=todo[0].method, params=json.encode(todo[0].params))
-        on ok: link(of=of, todo=todo.slice(1))
-        on err: set error = err.message
-    action remove = rpc(service="hero_planner", domain=(domain(kind) == "todo" ? "todo" : kind == "project" ? kind : "plan"), method=(kind == "project" ? "project_remove" : domain(kind) == "todo" ? kind + "_delete" : "item_remove"), params=json.encode(kind == "project" ? {project_sid=sid} : domain(kind) == "todo" ? {sid=sid} : {item=own}))
-        on ok: emit removed(kind=kind, row=row)
+        on ok
+            set tied = todo[0].method == "link_add" ? tied + [todo[0].x.merge({link=json.decode(result, Row).orValue({}).?sid.orValue("")})] : tied.filter(y, y.link != todo[0].x.link)
+            link(of=of, todo=todo.slice(1))
+        on err: failed(text=err.message)
+    action remove = rpc(service="hero_planner", domain=(domain(kind) == "todo" ? "todo" : kind == "project" ? kind : "plan"), method=(kind == "project" ? "project_remove" : domain(kind) == "todo" ? kind + "_delete" : "item_take"), params=json.encode(kind == "project" ? {project_sid=sid} : domain(kind) == "todo" ? {sid=sid} : {item=own}))
+        on ok
+            set done = true
+            emit removed(kind=kind, row=row, rows=(undoable(kind) && kind != "todo" ? json.decode(result, string).orValue("") : ""))
         on err
             set sure = false
             set error = err.message
@@ -180,7 +216,7 @@ component Editor(kind: string, sid: string, at: string = "", project: {} = {}, d
         for f in shown key f[0] + f[2] max 20
             if f[2] == "text"
                 Entry f[1]
-                    TextInput value<=>form[f[0]] placeholder={why="The purpose, in one sentence", lead="A name", currency="EUR", email="Email", response_note="In one sentence", version="1.0", reference="Its number"}[?f[0]].orValue("") icon={lead="user", email="mail"}[?f[0]].orValue("") width="fill"
+                    TextInput value<=>form[f[0]] placeholder={why="The purpose, in one sentence", lead="A name", currency=(fresh && kind == "project" ? "EUR, or that of what it starts from" : "EUR"), email="Email", response_note="In one sentence", version="1.0", reference="Its number"}[?f[0]].orValue("") icon={lead="user", email="mail"}[?f[0]].orValue("") width="fill"
             elif f[2] == "number"
                 Entry f[1] needed=(kind == "entry")
                     TextInput value<=>form[f[0]] placeholder=(kind == "member" ? "20" : "0") icon=(kind == "member" ? "" : "wallet") width="fill"
@@ -244,10 +280,10 @@ component Editor(kind: string, sid: string, at: string = "", project: {} = {}, d
             Text "⌘S" size=12 tone=mut
             Button "Cancel"
                 on click: leave()
-            Button (fresh ? "Create" : "Save") icon="check" tone=primary disabled=(read.running || write.running || create.running)
+            Button (fresh ? "Create" : "Save") icon="check" tone=primary busy=busy disabled=busy
                 on click: save()
     Confirm ("Delete “" + text.end(form[name], 40) + "”?") open=sure verb="Delete"
-        effect = kind == "project" ? "Its board, plan, people and money go with it. This cannot be undone." : undoable(kind) ? "You can undo this for a few seconds." : kind == "todo_list" ? "Only a list without to-dos can go." : "What is linked to it stays; the links go. This cannot be undone."
+        effect = kind == "project" ? "Its board, plan, people and money go with it. This cannot be undone." : undoable(kind) ? "You can undo this for a few seconds." : "Only a list without to-dos can go."
         on confirm: remove()
         on cancel: set sure = false
 
