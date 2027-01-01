@@ -1,6 +1,6 @@
 # Run It First
 
-You need Blood 0.0.28 in `~/.local/blood`, and hero_proc and hero_router running, as on every Hero.
+You need Blood 0.0.29 in `~/.local/blood`, and hero_proc and hero_router running, as on every Hero.
 
 ```bash
 lab repo pull blood_code/blood_planner
