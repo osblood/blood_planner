@@ -1,7 +1,29 @@
 # The plan: milestones with what they need and what ships in them; and where the project stands.
 import "widgets/parts"
+import "widgets/ways"
 
 component Plan(d: {})
+    event open(kind: string, sid: string, at: string)
+    event changed()
+    state way: string = "list"
+    Row gap=3 width="fill" align=center
+        Text (string(size(d.milestones)) + " milestones · " + string(size(d.requirements)) + " requirements · " + string(size(d.deliverables)) + " deliverables") size=12.5 tone=mut fill=true
+        Segmented ["list", "stages", "time", "chain"] labels=["List", "By state", "Over time", "How it fits"] value<=>way
+    if way == "stages"
+        Stages d
+            on open: emit open(kind=kind, sid=sid, at=at)
+            on changed: emit changed()
+    elif way == "time"
+        Timeline d
+            on open: emit open(kind=kind, sid=sid, at=at)
+    elif way == "chain"
+        Chain d
+            on open: emit open(kind=kind, sid=sid, at=at)
+    else
+        PlanList d
+            on open: emit open(kind=kind, sid=sid, at=at)
+
+component PlanList(d: {})
     event open(kind: string, sid: string, at: string)
     # Requirements and deliverables in one list, as they stand under a milestone.
     let steps = d.requirements.map(x, x.merge({of="requirement"})) + d.deliverables.map(x, x.merge({of="deliverable"}))
@@ -11,7 +33,7 @@ component Plan(d: {})
             Nothing "flag" title="Where do you want to be, and when?" text="A milestone is a day on which something must be true. Under it comes what it needs, and what ships in it."
                 Button "First milestone" icon="plus" tone=primary
                     on click: emit open(kind="milestone", sid="", at="")
-    for m in d.milestones key m.sid max 100
+    for m in d.milestones key m.sid
         Panel pad=3.5 gap=1
             Line ("Open milestone " + m.title)
                 on click: emit open(kind="milestone", sid=m.sid, at="")
@@ -36,7 +58,7 @@ component Plan(d: {})
 
 component Steps(list: [{}], d: {})
     event open(kind: string, sid: string)
-    for x in list key x.of + x.sid max 300
+    for x in list key x.of + x.sid
         Row width="fill"
             Spacer width=36
             Line ("Open " + x.of + " " + x.title)
@@ -75,7 +97,7 @@ component Swot(d: {})
                         Text s.note size=12.5 tone=mut
                     Button ("Add to " + s.name.lowerAscii()) icon="plus" icon_only=true size=sm
                         on click: emit open(kind="swot", sid="", at=s.kind)
-                for x in d.swots.filter(x, x.kind == s.kind) key x.sid max 100
+                for x in d.swots.filter(x, x.kind == s.kind) key x.sid
                     SwotLine x by=linked(d, "swot", x.sid) bare=(state_of(d, "swot", x.sid).?label == "gap")
                         on open: emit open(kind=kind, sid=sid, at="")
                         on attach: emit attach(sid=x.sid)
@@ -126,6 +148,8 @@ component RiskMap(risks: [{}])
                         for x in risks.filter(x, x.likelihood == likely && x.impact == bad) key x.sid max 6
                             Button (x.code == "" ? text.end(x.title, 6) : x.code) size=sm
                                 on click: emit open(sid=x.sid)
+                        if size(risks.filter(x, x.likelihood == likely && x.impact == bad)) > 6
+                            Text ("+" + string(size(risks.filter(x, x.likelihood == likely && x.impact == bad)) - 6)) size=12.5
         Row gap=2 width="fill"
             Text " " size=12.5 width=12
             for bad in [1, 2, 3, 4] key bad max 4

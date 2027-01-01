@@ -38,6 +38,7 @@ component Head(title: string, note: string = "", add: string = "")
     Row gap=2.5 width="fill" align=center
         Text title size=16 weight=medium
         Text note size=12.5 tone=mut fill=true
+        slot
         if add != ""
             Button add icon="plus" size=sm
                 on click: emit add()

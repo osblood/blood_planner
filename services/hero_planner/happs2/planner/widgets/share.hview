@@ -1,0 +1,157 @@
+# A project together with people on other Heroes: who is in it, asking somebody, and answering when you are asked.
+import "widgets/parts"
+
+fn role_word(role: string) -> string = {lead="can also change the project itself", viewer="can only read"}[?role].orValue("can change the plan")
+
+# What others ask of you, and the projects that are still on their way.
+component Invitations(home: {})
+    event changed()
+    action join(of: string) = call hero_planner.share.share_join(invite_sid=of)
+        on ok
+            toast success "You joined\nThe project opens as soon as their Hero has sent it."
+            emit changed()
+        on err: toast danger err.message
+    action decline(of: string) = call hero_planner.share.share_decline(invite_sid=of)
+        confirm {title="Decline this invitation?", effect="They are told that you declined.", verb="Decline"}
+        on ok: emit changed()
+        on err: toast danger err.message
+    for i in home.?invitations.orValue([]) key i.invite_sid
+        Panel
+            Row gap=3 width="fill" align=center
+                Badge "mail"
+                Column gap=1.25 fill=true
+                    Text (i.owner_name + " invites you to " + i.project_name) weight=medium
+                    Text ("You " + role_word(i.role) + ". You keep a copy; changes travel between your Heroes.") size=12.5 tone=mut
+                Button "Decline" disabled=(join.running || decline.running)
+                    on click: decline(of=i.invite_sid)
+                Button "Join" tone=primary busy=join.running disabled=decline.running
+                    on click: join(of=i.invite_sid)
+    for h in home.?shared.orValue([]).filter(h, h.project_sid == "") key h.owner_name + h.name
+        Panel
+            Row gap=3 width="fill" align=center
+                Badge "clock"
+                Text ("Waiting for the Hero of " + h.owner_name + " to send " + h.name) fill=true
+
+# Over the pages of a project that is somebody else's: how it stands, and what they did not take.
+component CopyNote(p: {})
+    event changed()
+    query status = hero_planner.share.share_status(project_sid=p.sid)
+        refresh every 10s
+    let s = status.?value.orValue({})
+    action dismiss = call hero_planner.share.share_refusals_clear(project_sid=p.sid)
+        on ok: reload status
+        on err: toast danger err.message
+    action leave = call hero_planner.share.share_leave(project_sid=p.sid)
+        confirm {title="Leave " + p.name + "?", effect="They see that you left. You keep a copy that you can only read.", verb="Leave"}
+        on ok
+            reload status
+            emit changed()
+        on err: toast danger err.message
+    Column gap=2 width="fill"
+        if has(s.state)
+            Row surface=card gap=3 padding=3.5 width="fill" align=center
+                Icon "users" size=17 tone=mut
+                Column gap=1 fill=true
+                    Text ("From " + s.owner_name + (s.state == "ended" ? ", no longer shared" : s.can_edit ? "" : ", you can only read it")) weight=medium
+                    if s.note != ""
+                        Text s.note size=12.5 tone=(s.state == "active" ? "mut" : "danger")
+                if size(s.sending) > 0
+                    Pill (string(size(s.sending)) + " on their way")
+                if size(s.not_delivered) > 0
+                    Pill (string(size(s.not_delivered)) + " not delivered") tone=warning
+                if s.state != "ended"
+                    Button "Leave" size=sm
+                        on click: leave()
+            if size(s.refusals) > 0
+                Alert s.refusals.map(r, (r.title == "" ? "" : r.title + ": ") + r.reason).join("\n") title=(s.owner_name + " did not take " + (size(s.refusals) == 1 ? "a change" : string(size(s.refusals)) + " changes")) tone=warning
+                    Button "Dismiss" size=sm
+                        on click: dismiss()
+
+# Who is in it on other Heroes. Only its owner asks somebody, changes what they may do, or takes them out.
+component Shared(p: {}, mine: bool)
+    event changed()
+    state asking: bool = false
+    state who: string = ""
+    state role: string = "member"
+    state error: string = ""
+    query people = hero_planner.share.share_people(project_sid=p.sid)
+        refresh every 10s
+    query book = blood_communicator.contacts.contact_list_full()
+        when asking
+    let all = people.?value.orValue([])
+    let others = all.filter(m, m.owner || m.address != "" || !mine)
+    let contacts = book.?value.orValue([]).filter(c, !c.trashed && c.trust == "allowed" && c.router_key != "" && c.user_key != "").map(c, {key=c.user_key + "@" + c.router_key, label=c.display_name, sub=c.ledger_name})
+    let name = contacts.filter(c, c.key == who).map(c, c.label).first().orValue("")
+    action invite(to: string, called: string, may: string) = call hero_planner.share.share_invite(req={project_sid=p.sid, address=to, person="", name=called, role=may})
+        on ok
+            set asking = false
+            toast success ("The invitation is sent to " + called)
+            reload people
+            emit changed()
+        on err: set error = err.message
+    action again(m: {}) = call hero_planner.share.share_invite(req={project_sid=p.sid, address=m.address, person="", name=m.name, role=m.role})
+        confirm {title="Invite " + m.name + " again?", effect="The first invitation did not arrive.", verb="Send it again"}
+        on ok: reload people
+        on err: toast danger err.message
+    action allow(of: string, may: string) = call hero_planner.share.share_role_set(req={member_sid=of, role=may})
+        on ok: reload people
+        on err: toast danger err.message
+    action remove(m: {}) = call hero_planner.share.share_remove(member_sid=m.member_sid)
+        confirm {title="Take " + m.name + " out of " + p.name + "?", effect="They keep a copy that they can only read.", verb="Take out"}
+        on ok
+            reload people
+            emit changed()
+        on err: toast danger err.message
+    Panel
+        Head "On other Heroes" note=(size(others) < 2 ? "" : string(size(others)) + " people")
+            if mine
+                Button "Share" icon="user_plus" size=sm
+                    on click
+                        set who = ""
+                        set error = ""
+                        set asking = true
+        LoadError of=people title="Who shares this could not be read" retry=true
+            on retry: reload people
+        if size(others) < 2
+            Text "Nobody on another Hero is in this project. Whoever you share it with gets a copy, and changes travel both ways." size=12.5 tone=mut
+        else
+            for m in others key m.member_sid
+                Row gap=3 pad=2 width="fill" align=center
+                    Avatar m.name size=32
+                    Column gap=1 fill=true
+                        Text (m.name + (m.me ? " (you)" : "")) weight=medium nowrap=true
+                        Text (m.owner ? "Owner" : state_word(m.state)) size=12.5 tone=mut
+                    if m.delivery == "not_delivered"
+                        Pill "Not delivered" tone=warning
+                        if mine
+                            Button "Send again" size=sm
+                                on click: again(m=m)
+                    if mine && !m.owner
+                        Select ["lead", "member", "viewer"] labels=["Lead", "Member", "Viewer"] value=m.role width="130px"
+                            on change: allow(of=m.member_sid, may=value)
+                        Button ("Take out " + m.name) icon="x" icon_only=true size=sm tone=ghost
+                            on click: remove(m=m)
+                    elif !m.owner
+                        Pill state_word(m.role)
+    Modal ("Share " + p.name) open=asking width=480
+        on close: set asking = false
+        Column gap=4 width="fill"
+            LoadError of=book title="Your contacts could not be read" retry=true
+                on retry: reload book
+            if book.loading && !has(book.value)
+                Skeleton rows=3
+            elif size(contacts) == 0
+                Text "You can share with people on another Hero whom you accepted as a contact. There is nobody like that yet: send them a message first." tone=mut
+            else
+                Field "With"
+                    PersonPick contacts free=false height="200px" value<=>who
+                Field "What they may do"
+                    Select ["member", "viewer", "lead"] labels=["Member: can change the plan", "Viewer: can only read", "Lead: can also change the project itself"] value<=>role width="fill"
+            if error != ""
+                Alert error tone=danger
+        slot actions
+            Spacer
+            Button "Cancel"
+                on click: set asking = false
+            Button "Send invitation" tone=primary busy=invite.running disabled=(who == "")
+                on click: invite(to=who, called=name, may=role)

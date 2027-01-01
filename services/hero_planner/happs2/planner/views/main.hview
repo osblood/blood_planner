@@ -13,7 +13,8 @@ state page: string = "today" route
 state sid: string = "" route
 state tab: string = "overview" route
 state board: string = "" route
-state edit: {kind: string, sid: string, at: string} = {kind="", sid="", at=""}
+state todo_list: string = "" route
+state edit: {} = {kind="", sid="", at="", draft={}}
 
 # The palette, and the item it finds something for; without one it finds everything.
 state finding: bool = false
@@ -26,6 +27,9 @@ state gone_at: int = 0
 query list = hero_planner.project.project_list_full()
 query overs = each list.?value.orValue([]) -> hero_planner.track.track_overview(project_sid=item.sid)
 query todos = hero_planner.todo.todo_list_full()
+query lists = hero_planner.todo.todo_list_list_full()
+# Who shares what. The service also joins here what was accepted in Communicator.
+query home = hero_planner.share.share_home()
 query mine = hero_planner.work.work_mine()
 query whole = hero_planner.project.project_export(project_sid=sid)
     when sid != ""
@@ -37,28 +41,46 @@ query months = hero_planner.track.money_over_time(project_sid=sid)
     when sid != ""
 
 # Each project with its overview, and the open one with all its rows.
-let projects = in_order(list.?value.orValue([]).transformList(i, p, p.merge({over=overs.?value.orValue([])[?i].orValue({})})))
+let everything = in_order(list.?value.orValue([]).transformList(i, p, p.merge({over=overs.?value.orValue([])[?i].orValue({})})))
+let projects = everything.filter(p, !p.template)
+let templates = everything.filter(p, p.template)
 let tasks = urgent_first(todos.?value.orValue([]))
-let p = projects.filter(p, p.sid == sid).first().orValue({})
+let p = everything.filter(p, p.sid == sid).first().orValue({})
 let read = json.decode(whole.?value.orValue("{}"), Data).orValue({})
 let ready = read.?project.?sid.orValue("") == sid && sid != ""
 let d = ready ? sorted(read).merge({states=states.?value.orValue([]), load=load.?value.orValue([]), months=months.?value.orValue([])}) : {}
+let homes = home.?value.?mine.orValue([]) + home.?value.?shared.orValue([])
+let own_home = homes.filter(h, h.project_sid == sid).first().orValue({})
 let at_project = page == "project"
+# What could not be read while the rest is there; the page then shows what it had.
+let failed = [list, overs, todos, lists, mine, home] + (at_project && ready ? [whole, states, load, months] : [])
+let fault = failed.filter(q, has(q.error)).first().orValue({})
 
 action open(kind: string, of: string, at: string) = local
-    do: set edit = {kind=kind, sid=of, at=at}
+    do: set edit = {kind=(editable(kind) ? kind : ""), sid=of, at=at, draft={}}
+action resume(was: {}, draft: {}) = local
+    do: set edit = was.merge({draft=draft})
+# Going somewhere reads again: somebody else may have changed it.
 action visit(to: string, on: string) = local
     do
         set page = "project"
         set tab = on
         set board = ""
         if sid != to: set sid = to
+        refresh()
+action jump(project: string, kind: string, of: string) = local
+    do
+        visit(to=project, on=tab_of(kind))
+        if kind == "board": set board = of
+        open(kind=kind, of=of, at="")
 action refresh = local
     do
         reload list
         reload overs
         reload todos
+        reload lists
         reload mine
+        reload home
         reload whole
         reload states
         reload load
@@ -77,13 +99,16 @@ action attach(link: {}) = call hero_planner.plan.link_add(req=link)
         refresh()
         toast success "Attached"
 
+# A project with people on other Heroes changes by itself.
+every 15s
+    if at_project && (own_home.?shared.orValue(false) || !own_home.?mine.orValue(true)) && edit.kind == "" && !finding: refresh()
 every 1s
     if gone_at > 0 && int(ui.now) > gone_at + 8
         set gone = {}
         set gone_at = 0
 
 command find "Search" keys="mod+k": set found_for = {kind="", sid=""}; set finding = true
-command new "New" keys="mod+n": open(kind=(at_project ? "card" : page == "todos" ? "todo" : "project"), of="", at="")
+command new "New" keys="mod+n": open(kind=(at_project ? "card" : page == "todos" ? "todo" : "project"), of="", at=(page == "todos" ? todo_list : ""))
 command again "Read again" keys="mod+r": refresh()
 
 if has(list.error) && size(projects) == 0
@@ -93,49 +118,65 @@ else
     Row width="fill" height="fill" align=start lines="open"
         Sidebar projects page=page sid=(at_project ? sid : "") open=tasks.filter(t, !t.done).size()
             on find: set found_for = {kind="", sid=""}; set finding = true
-            on page: set page = to
+            on page
+                set page = to
+                refresh()
             on project: visit(to=to, on="overview")
         Scroll width="fill" height="fill" gap=4.5 pad=(ui.width < 900 ? 4 : 7)
+            if has(fault.error)
+                LoadError of=fault title=(has(list.error) ? "The planner does not answer. This is from before." : "Not everything could be read. This may be from before.") stale=true retry=true
+                    on retry: refresh()
             if page == "today"
-                Today projects mine=mine.?value.orValue([]) todos=tasks loading=(list.loading && size(projects) == 0)
+                Today projects home=home.?value.orValue({}) mine=mine.?value.orValue([]) todos=tasks loading=(list.loading && size(projects) == 0)
                     on open: open(kind=kind, of=sid, at="")
                     on visit: visit(to=to, on="overview")
                     on example: example()
-                    on jump
-                        visit(to=project, on=tab_of(kind))
-                        open(kind=kind, of=sid, at="")
+                    on jump: jump(project=project, kind=kind, of=sid)
+                    on changed: refresh()
             elif page == "projects"
-                Projects projects
+                Projects projects templates=templates
                     on open: open(kind=kind, of=sid, at="")
                     on visit: visit(to=to, on="overview")
                     on example: example()
             elif page == "todos"
-                Todos tasks gone=gone.?title.orValue("")
-                    on open: open(kind="todo", of=sid, at="")
+                Todos tasks lists=lists.?value.orValue([]) list<=>todo_list gone=gone.?title.orValue("")
+                    on open: open(kind=kind, of=sid, at=at)
                     on changed: reload todos
+                    on removed
+                        set gone = row
+                        set gone_at = int(ui.now)
+                        reload todos
                     on undo: restore()
             elif ready
-                ProjectPage p d=d tab<=>tab board<=>board
+                ProjectPage p d=d home=own_home tab<=>tab board<=>board
                     on open: open(kind=kind, of=sid, at=at)
                     on changed: refresh()
+                    on visit: visit(to=to, on="overview")
                     on attach
                         set found_for = {kind=kind, sid=sid}
                         set finding = true
+            elif has(whole.error)
+                LoadError of=whole title="This project could not be read" retry=true
+                    on retry: refresh()
             else
                 Skeleton rows=6
 
 if edit.kind != "" && (ready || edit.kind == "todo" || edit.sid == "" || !at_project)
-    Editor edit.kind sid=edit.sid at=edit.at project=p d=(at_project ? d : {}) todos=tasks board=board
-        on close: open(kind="", of="", at="")
+    Editor edit.kind sid=edit.sid at=edit.at project=p d=(at_project ? d : {}).merge({templates=templates, lists=lists.?value.orValue([])}) todos=tasks board=board draft=edit.draft
+        on close
+            if has(draft.form): toast "What you changed is not saved" action "Undo": resume(was=edit, draft=draft)
+            open(kind="", of="", at="")
         on saved
             open(kind="", of="", at="")
             refresh()
             if kind == "project" && fresh: visit(to=sid, on="board")
+            if kind == "todo_list" && fresh: set todo_list = sid
             toast success (!fresh ? "Saved" : kind == "project" ? "Created\nYour board is ready: add the first card." : "Created")
         on removed
             open(kind="", of="", at="")
             if kind == "todo": set gone = row; set gone_at = int(ui.now)
             if kind != "todo": toast "Deleted"
+            if kind == "todo_list": set todo_list = ""
             if kind == "project"
                 set page = "projects"
                 set sid = ""
@@ -158,5 +199,4 @@ CommandPalette open<=>finding
         elif id == "shade"
             shade()
         else
-            visit(to=sid, on=tab_of(ref(id).kind))
-            open(kind=ref(id).kind, of=ref(id).sid, at="")
+            jump(project=sid, kind=ref(id).kind, of=ref(id).sid)

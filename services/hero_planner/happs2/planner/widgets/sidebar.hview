@@ -16,6 +16,7 @@ component Sidebar(projects: [{}], page: string, sid: string, open: int)
     event page(to: string)
     event project(to: string)
     let narrow = ui.width < 900
+    let active = projects.filter(p, p.state == "active")
     Column width=(narrow ? 64 : 224) height="fill" gap=1 pad_x=3 pad_y=4.5 bg="surface"
         Row gap=2.5 pad_x=1 width="fill" align=center
             Badge "compass"
@@ -34,11 +35,15 @@ component Sidebar(projects: [{}], page: string, sid: string, open: int)
         if !narrow
             Row pad_x=2.5 pad_top=4.5 pad_bottom=1.5
                 Text "Active projects" size=12.5 tone=mut
-            for p in projects.filter(p, p.state == "active") key p.sid max 9
+            for p in active.slice(0, 9) key p.sid
                 Row gap=2.5 pad_x=2.5 pad_y=2 radius=10 width="fill" align=center hover_bg="hover" bg=(p.sid == sid ? "accent" : "clear") label=p.name
                     on click: emit project(to=p.sid)
                     Dot health(p).tone
                     Text p.name size=13.5 nowrap=true fill=true
+            if size(active) > 9
+                Row pad_x=2.5
+                    Link (string(size(active) - 9) + " more")
+                        on click: emit page(to="projects")
         Spacer grow=true
         Place (ui.dark ? "sun" : "moon") label=(ui.dark ? "Light" : "Dark")
             on click: shade()

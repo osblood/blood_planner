@@ -11,8 +11,8 @@ group  = "My apps"
 core   = false
 
 [needs]
-services   = ["hero_planner"]
-rpc        = ["hero_planner.*"]
+services   = ["hero_planner", "blood_foundry", "blood_communicator"]
+rpc        = ["hero_planner.*", "blood_foundry.issues.project_list", "blood_foundry.issues.issue_list", "blood_foundry.issues.issue_create", "blood_communicator.contacts.contact_list_full"]
 streams    = []
 flows      = []
 store_mb   = 1

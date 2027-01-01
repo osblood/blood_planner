@@ -27,6 +27,12 @@ class Window:
 
     def click(self, label, role="button", last=False): self.ui("ui_click", on=self.find(role, label, last)[0])
 
+    def tick(self, label):
+        """The tick before a line: a switch without a name, at the same height."""
+        _, _, y, _, high = self.find("button", label)
+        hits = [i for i, at, h in re.findall(r'^(\w+)\s+switch .*?  at -?\d+,(-?\d+) size \d+x(\d+)', self.all(), re.M) if int(y) <= int(at) + int(h) // 2 <= int(y) + int(high)]
+        self.ui("ui_click", on=hits[0])
+
     def write(self, label, text):
         self.click(label, "text field")
         self.ui("ui_type", text=text)
@@ -75,6 +81,20 @@ def use(w):
     w.ui("ui_key", keys=["ctrl+s"])
     w.lacks("Edit card")
     w.sees("First card changed")
+    # Too many cards in Doing is a signal about the board. Pressing it opens nothing that can delete the board.
+    for title in ("Third card", "Fourth card", "Fifth card"):
+        w.click("Add a card to Doing")
+        w.write("What is it about?", title)
+        w.click("Create")
+        w.sees(title)
+    w.click("Overview")
+    w.sees("4 cards in Doing, limit is 3")
+    w.click("Doing  Board")
+    w.lacks("Edit board")
+    assert not re.search(r'button "Delete', w.all()), "a press on the signal offers to delete the board"
+    w.picture("signal")
+    w.click("Board")
+    w.sees("First card changed", "Fifth card")
     # The plan: a milestone, and what it needs.
     w.click("Plan", last=True)
     w.click("First milestone")
@@ -145,6 +165,14 @@ def use(w):
     w.ui("ui_key", keys=["Enter"])
     w.sees(TODO)
     w.picture("todos")
+    # Done, and open again.
+    w.tick(TODO)
+    w.lacks(TODO)
+    w.click("Show ")
+    w.sees("Hide done", TODO)
+    w.tick(TODO)
+    if "Hide done" in w.all(): w.click("Hide done")
+    w.sees(TODO)
     for _ in range(2):
         w.click(f"Edit {TODO}") if f'button "Edit {TODO}' in w.all() else w.click(TODO)
         w.click("Delete")
@@ -155,7 +183,7 @@ def use(w):
             w.lacks("is deleted")
             w.sees(TODO)
     # The look, and the project goes.
-    w.click("Light")
+    w.click("Light" if re.search(r'button "Light', w.all()) else "Dark")
     w.click("Today")
     w.picture("light")
     w.click(PROJECT)

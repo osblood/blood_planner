@@ -9,13 +9,14 @@ fn days_to(t: int) -> int = day(t) - day(int(ui.now))
 fn is_late(t: int) -> bool = t != null && days_to(t) < 0
 fn when(t: int) -> string = cel.bind(n, days_to(t), \
     n == 0 ? "Today" : n == 1 ? "Tomorrow" : n == -1 ? "1 day late" : n < 0 && n > -60 ? string(0 - n) + " days late" : n > 0 && n < 15 ? "In " + string(n) + " days" : nice(t))
+fn weekday(t: int) -> string = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][timestamp(t).getDayOfWeek()]
 fn amount(x: number, currency: string) -> string = compact(x) + " " + currency
 
 # ---- words and colors ----
 
 # A project in one word: late or over budget needs you, anything else to watch.
 fn health(p: {}) -> {word: string, tone: string} = cel.bind(kinds, p.over.?signals.orValue([]).map(s, s.kind), \
-    p.state != "active" ? {word=(p.state == "closed" ? "Closed" : "Paused"), tone="default"} : \
+    p.template ? {word="Template", tone="default"} : p.state != "active" ? {word=(p.state == "closed" ? "Closed" : "Paused"), tone="default"} : \
     "late" in kinds || "over_budget" in kinds ? {word="Needs you", tone="danger"} : size(kinds) > 0 ? {word="Watch", tone="warning"} : {word="On track", tone="success"})
 
 fn signal_icon(kind: string) -> string = {late="alarm_clock", at_risk="triangle_alert", over_budget="wallet", bottleneck="users", gap="puzzle"}[?kind].orValue("bell")
@@ -26,7 +27,10 @@ fn state_word(state: string) -> string = cel.bind(s, state.replace("_", " "), s.
 fn heat(risk: int) -> string = risk >= 9 ? "danger" : risk >= 4 ? "warning" : "success"
 fn risk(x: {}) -> int = x.impact * x.likelihood
 fn is_risk(x: {}) -> bool = x.kind == "weakness" || x.kind == "threat"
-fn tab_of(kind: string) -> string = {card="board", milestone="plan", requirement="plan", deliverable="plan", swot="swot", member="people", entry="money", cost_center="money"}[?kind].orValue("overview")
+fn tab_of(kind: string) -> string = {card="board", milestone="plan", requirement="plan", deliverable="plan", swot="swot", member="people", entry="money", cost_center="money", revenue_center="money", board="board", resource="people"}[?kind].orValue("overview")
+
+# What the panel at the right can show. A signal may also point at a board or a place: those are only looked at.
+fn editable(kind: string) -> bool = kind in ["project", "card", "milestone", "deliverable", "requirement", "swot", "member", "entry", "cost_center", "revenue_center", "todo", "todo_list"]
 
 # ---- rows and their links ----
 
@@ -58,7 +62,7 @@ fn in_milestone(d: {}, kind: string, sid: string, milestone: string) -> bool = l
 
 # ---- the order of rows ----
 
-fn in_order(projects: [{}]) -> [{}] = projects.filter(p, !p.template).sortBy(p, p.name.lowerAscii()).sortBy(p, p.state == "active" ? 0 : 1)
+fn in_order(projects: [{}]) -> [{}] = projects.sortBy(p, p.name.lowerAscii()).sortBy(p, p.state == "active" ? 0 : 1)
 fn urgent_first(todos: [{}]) -> [{}] = todos.sortBy(t, t.title).sortBy(t, t.?due_at.orValue(99999999999)).sortBy(t, {urgent=0, normal=1}[?t.priority].orValue(2)).sortBy(t, t.done ? 1 : 0)
 fn sorted(d: {}) -> {} = d.merge({milestones=d.milestones.sortBy(m, m.title).sortBy(m, m.?target_date.orValue(99999999999)), entries=d.entries.sortBy(e, e.title).sortBy(e, 0 - e.date), \
     boards=d.boards.sortBy(b, b.position), swots=d.swots.sortBy(x, x.code).sortBy(x, 0 - risk(x))})

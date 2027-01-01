@@ -1,0 +1,138 @@
+# The repos of a project in Foundry: what each is for, whether it is there, and its issues.
+import "widgets/parts"
+
+component Code(p: {}, d: {})
+    event changed()
+    state repo: string = ""
+    state what: string = ""
+    state note: string = ""
+    state looked_at: string = ""
+    query views = hero_planner.code.code_repos(project_sid=p.sid)
+    query broken = hero_planner.code.code_check(project_sid=p.sid)
+    query known = hero_planner.code.foundry_repos()
+    let repos = views.?value.orValue([])
+    let names = known.?value.orValue([]).map(r, r.name)
+    let wrong = broken.?value.orValue([])
+    let items = linkable(d)
+    action link = call hero_planner.code.code_link_set(data={project_sid=p.sid, item_kind=(what == "" ? "project" : ref(what).kind), item_sid=(what == "" ? p.sid : ref(what).sid), repo=repo.trim(), path="", milestone="", issue=0, note=note.trim()})
+        on ok
+            set looked_at = repo.trim()
+            set repo = ""
+            set note = ""
+            again()
+        on err: toast danger err.message
+    action unlink(l: {}) = call hero_planner.code.code_link_delete(sid=l.sid)
+        confirm {title="Unlink " + l.repo + "?", effect="The repo itself stays as it is.", verb="Unlink"}
+        on ok: again()
+        on err: toast danger err.message
+    action again = local
+        do
+            reload views
+            reload broken
+            emit changed()
+    Panel gap=3
+        Head "Link a repo" note=(known.loading ? "" : size(names) == 0 ? "Foundry shows no repos now: type the name" : "")
+        Row gap=2.5 width="fill" align=center
+            if size(names) > 0
+                Select ([""] + names) labels=(["Pick a repo"] + names) value=(repo in names ? repo : "") width="200px"
+                    on change: set repo = value
+            TextInput value<=>repo placeholder="Name of the repo" fill=true
+            Select ([""] + items.map(x, x.kind + ":" + x.sid)) labels=(["The whole project"] + items.map(x, x.label)) value<=>what width="220px"
+        Row gap=2.5 width="fill" align=center
+            TextInput value<=>note placeholder="What it does for the project" fill=true
+            Button "Link" icon="link_2" tone=primary busy=link.running disabled=(repo.trim() == "")
+                on click: link()
+    LoadError of=views title="The repos could not be read" retry=true
+        on retry: again()
+    LoadError of=broken title="The links could not be checked" retry=true
+        on retry: again()
+    if views.loading && !has(views.value)
+        Skeleton rows=4
+    elif size(repos) == 0 && !has(views.error)
+        Panel pad=8
+            Nothing "code" title="No repo is linked" text="Link the repos in which the code, the texts and the drawings of this project are."
+    for r in repos key r.repo
+        Panel gap=2
+            Row gap=3 width="fill" align=center
+                Badge "code"
+                Column gap=1.25 fill=true
+                    Text r.repo weight=medium nowrap=true
+                    if r.?last_commit.?message.orValue("") != ""
+                        Text (r.last_commit.message.split("\n")[0] + " · " + r.last_commit.author) size=12.5 tone=mut nowrap=true
+                    elif r.description != ""
+                        Text r.description size=12.5 tone=mut nowrap=true
+                if r.issues_known
+                    Text (string(r.closed_issues) + " of " + string(r.open_issues + r.closed_issues) + " issues closed") size=12.5 tone=mut
+                Pill (r.reachable ? "There" : "Not reached") tone=(r.reachable ? "success" : "warning")
+                Button (looked_at == r.repo ? "Hide issues" : "Issues") size=sm
+                    on click: set looked_at = looked_at == r.repo ? "" : r.repo
+            for l in d.code_links.filter(l, l.repo == r.repo) key l.sid
+                Row gap=2 pad_x=2.5 width="fill" align=center
+                    Icon "link_2" size=13 tone=mut
+                    Text ((l.item_kind == "project" ? "The whole project" : items.filter(x, x.kind == l.item_kind && x.sid == l.item_sid).map(x, x.label).first().orValue(state_word(l.item_kind))) + (l.path == "" ? "" : " · " + l.path) + (l.issue == 0 ? "" : " · #" + string(l.issue)) + (l.note == "" ? "" : " · " + l.note)) size=13 nowrap=true fill=true
+                    for w in wrong.filter(w, w.link_sid == l.sid) key w.problem
+                        Pill w.problem tone=danger
+                    Button ("Unlink " + r.repo) icon="x" icon_only=true size=sm tone=ghost
+                        on click: unlink(l=l)
+            if looked_at == r.repo
+                Issues r.repo
+
+# The issues that Foundry keeps in a repo, and a new one.
+component Issues(repo: string)
+    state at: string = ""
+    state title: string = ""
+    state body: string = ""
+    state kind: string = "task"
+    state weight: string = "major"
+    state labels: [string] = []
+    state status: string = "open"
+    let kinds = ["task", "feature", "bug", "story", "changerequest", "requirement", "epic", "question", "docs"]
+    query places = blood_foundry.issues.project_list()
+    let own = places.?value.orValue([]).filter(x, x.foundry == repo)
+    let place = own.exists(x, x.id == at) ? at : own.map(x, x.id).first().orValue("")
+    query issues = blood_foundry.issues.issue_list(req={project=place})
+        when place != ""
+    let shown = issues.?value.orValue([]).filter(i, status == "all" || i.status == status)
+    action create = call blood_foundry.issues.issue_create(req={project=place, title=title.trim(), body=body.trim(), issue_type=kind, priority=weight, labels=labels, assignees=[]})
+        on ok
+            set title = ""
+            set body = ""
+            set labels = []
+            toast success "The issue is made"
+            reload issues
+        on err: toast danger err.message
+    Column gap=3 pad=2.5 width="fill"
+        LoadError of=places title="Foundry does not answer" retry=true
+            on retry: reload places
+        LoadError of=issues title="The issues could not be read" retry=true
+            on retry: reload issues
+        if place == ""
+            if !places.loading && !has(places.error)
+                Text "Foundry keeps no issues in this repo. Make a project for them in Foundry first." size=12.5 tone=mut
+        else
+            Row gap=2.5 width="fill" align=center
+                if size(own) > 1
+                    Select own.map(x, x.id) labels=own.map(x, x.name) value=place width="200px"
+                        on change: set at = value
+                Segmented ["open", "in_progress", "closed", "all"] labels=["Open", "In progress", "Closed", "All"] value<=>status
+            Table shown as i key=i.sid
+                Col "#" by=i.number width="60px"
+                    Text string(i.number) tone=mut
+                Col "Title" by=i.title
+                    Text i.title weight=medium nowrap=true
+                Col "Kind" by=i.?issue_type.orValue("task") filter=true width="130px"
+                    Text state_word(i.?issue_type.orValue("task"))
+                Col "Priority" by=i.?priority.orValue("") width="110px"
+                    Pill state_word(i.?priority.orValue("none")) tone=({critical="danger", major="warning"}[?i.?priority.orValue("")].orValue("default"))
+                empty
+                    Text "No issues here" tone=mut size=12.5
+            Row gap=2.5 width="fill" align=center
+                TextInput value<=>title placeholder="What has to be done in this repo?" fill=true
+                Select kinds labels=kinds.map(k, k == "changerequest" ? "Change" : state_word(k)) value<=>kind width="140px"
+                Select ["critical", "major", "minor", "low"] labels=["Critical", "Major", "Minor", "Low"] value<=>weight width="120px"
+            TagInput value<=>labels placeholder="Add a label"
+            TextArea value<=>body placeholder="What is it about, and when is it done?" height=80
+            Row width="fill"
+                Spacer
+                Button "New issue" icon="plus" busy=create.running disabled=(title.trim() == "")
+                    on click: create()

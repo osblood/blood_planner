@@ -4,17 +4,23 @@ import "widgets/parts"
 
 # [the field in the row, its label, how it is shown]
 fn fields(kind: string) -> [[string]] = {
-    "new project": [["why", "Why do we do this?", "text"], ["lead", "Who leads it?", "text"], ["currency", "Currency", "text"], ["description", "Description", "area"]], \
-    "project": [["why", "Why do we do this?", "text"], ["state", "State", "project"], ["description", "Description", "area"]], \
+    "new project": [["why", "Why do we do this?", "text"], ["lead", "Who leads it?", "text"], ["currency", "Currency", "text"], ["from_template", "Start from", "templates"], ["description", "Description", "area"]], \
+    "project": [["why", "Why do we do this?", "text"], ["state", "State", "project"], ["start", "It starts on a day", "day"], ["end", "It ends on a day", "day"], ["currency", "Currency", "text"], ["description", "Description", "area"], ["template", "It is a template for new projects", "yes"], ["thresholds", "When does it warn?", "limits"]], \
     "card": [["column", "Column", "columns"], ["owner_sid", "Who does it?", "people"], ["due", "It is due on a day", "day"], ["checklist", "Checklist", "steps"], ["", "Linked with", "links"], ["notes", "Notes", "area"]], \
-    "milestone": [["state", "State", "work"], ["owner_sid", "Who does it?", "people"], ["target_date", "It has a date", "day"], ["", "Linked with", "links"], ["description", "Description", "area"]], \
-    "deliverable": [["state", "State", "work"], ["owner_sid", "Who does it?", "people"], ["due", "It is due on a day", "day"], ["checklist", "Checklist", "steps"], ["", "Linked with", "links"], ["description", "Description", "area"]], \
-    "requirement": [["priority", "How important?", "need"], ["owner_sid", "Who does it?", "people"], ["due", "It is due on a day", "day"], ["criteria", "It is met when", "steps"], ["", "Linked with", "links"], ["description", "Description", "area"]], \
+    "milestone": [["state", "State", "work"], ["owner_sid", "Who does it?", "people"], ["target_date", "It has a date", "day"], ["", "Linked with", "links"], ["kind", "What is it?", "moment"], ["budget", "Budget", "maybe"], ["description", "Description", "area"]], \
+    "deliverable": [["state", "State", "work"], ["owner_sid", "Who does it?", "people"], ["start", "It starts on a day", "day"], ["due", "It is due on a day", "day"], ["checklist", "Checklist", "steps"], ["", "Linked with", "links"], ["kind", "What is it?", "thing"], ["version", "Version", "text"], ["description", "Description", "area"]], \
+    "requirement": [["state", "State", "met"], ["priority", "How important?", "need"], ["kind", "What is it about?", "about"], ["owner_sid", "Who does it?", "people"], ["due", "It is due on a day", "day"], ["criteria", "It is met when", "steps"], ["", "Linked with", "links"], ["description", "Description", "area"]], \
     "swot": [["", "Answered by", "links"], ["kind", "What is it?", "side"], ["", "", "weight"], ["response", "What do we do with it?", "answer"], ["response_note", "How?", "text"], ["owner_sid", "Who watches it?", "people"], ["state", "State", "swot"], ["review_by", "Look at it again on a day", "day"], ["description", "Description", "area"]], \
     "member": [["role", "Role", "role"], ["email", "Email", "text"], ["capacity_days", "Days available a month", "number"], ["about", "Description", "area"]], \
-    "entry": [["kind", "This is revenue", "revenue"], ["amount", "Amount", "number"], ["state", "State", "entry"], ["center_sid", "From which budget?", "budgets"], ["date", "Date", "date"], ["note", "Notes", "area"]], \
-    "cost_center": [["budget", "Budget", "number"], ["owner_sid", "Who looks after it?", "people"], ["description", "Description", "area"]], \
-    "todo": [["priority", "Priority", "urgency"], ["due_at", "It is due on a day", "day"], ["body", "Notes", "area"]]}[kind]
+    "entry": [["kind", "This is revenue", "revenue"], ["amount", "Amount", "number"], ["state", "State", "entry"], ["center_sid", "From which budget?", "budgets"], ["center_sid", "From which source?", "sources"], ["date", "Date", "date"], ["currency", "Currency", "text"], ["reference", "Invoice or contract", "text"], ["note", "Notes", "area"]], \
+    "cost_center": [["budget", "Budget", "number"], ["currency", "Currency", "text"], ["owner_sid", "Who looks after it?", "people"], ["kind", "What is it?", "pot"], ["description", "Description", "area"]], \
+    "revenue_center": [["expected", "Expected", "number"], ["currency", "Currency", "text"], ["owner_sid", "Who looks after it?", "people"], ["kind", "What is it?", "income"], ["description", "Description", "area"]], \
+    "todo": [["todo_list_sid", "List", "lists"], ["priority", "Priority", "urgency"], ["due_at", "It is due on a day", "day"], ["tags", "Tags", "tags"], ["body", "Notes", "area"]], \
+    "todo_list": [["color", "Color", "color"], ["description", "Description", "area"]]}[kind]
+
+# [the field in the thresholds of a project, what it says, what is used for 0]
+fn limits() -> [[string]] = [["due_soon_days", "Days before a date that it is due soon", "14"], ["risk_margin_days", "Days of slip that make it at risk", "2"], ["load_warn_pct", "Percent booked that is too much", "100"], \
+    ["items_per_person", "Open items that are too many for one", "8"], ["budget_warn_pct", "Percent of a budget that is a warning", "90"], ["pace_weeks", "Weeks that tell how fast it goes", "4"], ["reminder_days", "Days between two reminders", "3"]]
 
 # [what is kept, what is shown]
 fn choices(of: string, d: {}, form: {}) -> [[string]] = {
@@ -28,35 +34,50 @@ fn choices(of: string, d: {}, form: {}) -> [[string]] = {
     "answer": [["none", "Not decided"], ["mitigate", "Mitigate: make it smaller"], ["accept", "Accept: live with it"], ["avoid", "Avoid: go around it"], ["transfer", "Transfer: let another carry it"], ["build_on", "Build on it"], ["exploit", "Exploit: make the most of it"]], \
     "swot": [["open", "Open"], ["handled", "Handled"], ["closed", "Closed"]], \
     "people": [["", "Nobody yet"]] + d.?members.orValue([]).filter(m, m.state != "left" && m.state != "removed").map(m, [m.sid, m.name]), \
+    "met": [["open", "Open"], ["met", "Met"], ["dropped", "Dropped"]], \
+    "moment": [["release", "Release"], ["launch", "Launch"], ["gate", "Gate"], ["event", "Event"], ["deadline", "Deadline"]], \
+    "thing": [["release", "Release"], ["document", "Document"], ["website", "Website"], ["contract", "Contract"], ["service", "Service"], ["event", "Event"], ["other", "Something else"]], \
+    "about": [["function", "What it does"], ["quality", "How well it does it"], ["legal", "The law"], ["business", "Business"], ["people", "People"], ["place", "A place"], ["other", "Something else"]], \
+    "pot": [["", "A budget"], ["department", "Department"], ["initiative", "Initiative"], ["deal", "Deal"]], \
+    "income": [["", "A source"], ["product", "Product"], ["service", "Service"], ["grant", "Grant"], ["investment", "Investment"]], \
+    "templates": [["", "An empty project"]] + d.?templates.orValue([]).map(p, [p.sid, p.name]), \
+    "lists": [["", "No list"]] + d.?lists.orValue([]).map(l, [l.sid, l.name]), \
+    "sources": [["", "No source"]] + d.?revenue_centers.orValue([]).map(c, [c.sid, c.name]), \
     "budgets": [["", "No budget"]] + d.?cost_centers.orValue([]).map(c, [c.sid, c.name]), \
     "columns": row_of(d.?boards.orValue([]), form.?board_sid.orValue("")).?columns.orValue([]).map(k, [k.name, k.name])}[?of].orValue([])
 
-# A number as somebody types it: 1,000 or nothing at all.
-fn plain(typed) -> string = string(typed).replace(",", "").replace(" ", "")
+# What it is now can always be picked, also when it is not in the list: another word, or somebody who left.
+fn options(of: string, d: {}, form: {}, now: string) -> [[string]] = cel.bind(all, choices(of, d, form), all.exists(x, x[0] == now) ? all : all + [[now, of == "people" && name_of(d, now) != "" ? name_of(d, now) : now]])
 
-fn noun(kind: string) -> string = {member="person", cost_center="budget", todo="to-do", swot="SWOT item"}[?kind].orValue(kind)
-fn domain(kind: string) -> string = {project="project", member="project", card="board", todo="todo", entry="money", cost_center="money"}[?kind].orValue("plan")
-fn head_field(kind: string) -> string = kind in ["project", "member", "cost_center"] ? "name" : "title"
+# A number as somebody types it: 1,000 or nothing at all.
+fn plain(typed) -> string = typed == null ? "" : string(typed).replace(",", "").replace(" ", "")
+
+fn noun(kind: string) -> string = {member="person", cost_center="budget", revenue_center="source of revenue", todo="to-do", todo_list="list", swot="SWOT item"}[?kind].orValue(kind)
+fn domain(kind: string) -> string = {project="project", member="project", card="board", todo="todo", todo_list="todo", entry="money", cost_center="money", revenue_center="money"}[?kind].orValue("plan")
+fn head_field(kind: string) -> string = kind in ["project", "member", "cost_center", "revenue_center", "todo_list"] ? "name" : "title"
 
 # A new row. `at` is what it is made for: a column, a side of the SWOT, or an item to link it with.
 fn blank(kind: string, at: string, d: {}, board: string) -> {} = cel.bind(b, d.?boards.orValue([]).filter(b, b.sid == (at.contains("|") ? at.split("|").first().orValue("") : board == "" ? b.sid : board)).first().orValue({sid="", columns=[]}), \
-    (kind in ["project", "todo"] ? {} : {project_sid=d.project.sid}).merge({
-        "project": {name="", description="", currency="EUR", why="", lead=""}, \
+    (kind in ["project", "todo", "todo_list"] ? {} : {project_sid=d.project.sid}).merge({
+        "project": {name="", description="", currency="EUR", why="", lead="", from_template=""}, \
         "card": {code="", title="", notes="", owner_sid="", due=null, checklist=[], board_sid=b.sid, column=(at.contains("|") ? at.split("|").last().orValue("") : size(b.columns) > 0 ? b.columns[0].name : "")}, \
-        "milestone": {code="", title="", description="", owner_sid="", state="planned", target_date=int(ui.now) + 30 * 86400}, \
-        "deliverable": {code="", title="", description="", owner_sid="", state="planned", due=null, checklist=[]}, \
-        "requirement": {code="", title="", description="", owner_sid="", priority="should", due=null, criteria=[]}, \
+        "milestone": {code="", title="", description="", owner_sid="", state="planned", kind="release", budget=null, target_date=int(ui.now) + 30 * 86400}, \
+        "deliverable": {code="", title="", description="", owner_sid="", state="planned", kind="release", version="", start=null, due=null, checklist=[]}, \
+        "requirement": {code="", title="", description="", owner_sid="", state="open", kind="function", priority="should", due=null, criteria=[]}, \
         "swot": {code="", title="", description="", owner_sid="", kind=(at == "" || at.contains(":") ? "strength" : at), impact=0, likelihood=0, response="none", response_note="", state="open", review_by=null}, \
         "member": {name="", about="", email="", role="member", capacity_days=20}, \
-        "entry": {title="", note="", kind="cost", state="done", amount="", currency=d.?project.?currency.orValue(""), center_sid="", resource_sid="", booking_sid="", date=int(ui.now)}, \
-        "cost_center": {name="", description="", owner_sid="", budget=""}, \
-        "todo": {title="", body="", priority="normal", due_at=null}}[kind]))
+        "entry": {title="", note="", kind="cost", state="done", amount="", currency=d.?project.?currency.orValue(""), center_sid="", resource_sid="", booking_sid="", reference="", date=int(ui.now)}, \
+        "cost_center": {name="", description="", owner_sid="", kind="", currency="", budget=""}, \
+        "revenue_center": {name="", description="", owner_sid="", kind="", currency="", expected=""}, \
+        "todo": {title="", body="", priority="normal", due_at=null, todo_list_sid=at, tags=[]}, \
+        "todo_list": {name="", description="", color=""}}[kind]))
 
-fn rows(kind: string, d: {}, todos: [{}]) -> [{}] = kind == "todo" ? todos : kind == "project" ? [d.project.merge({why=d.project.purpose.statement})] : \
-    {card=d.?cards, milestone=d.?milestones, deliverable=d.?deliverables, requirement=d.?requirements, swot=d.?swots, member=d.?members, entry=d.?entries, cost_center=d.?cost_centers}[kind].orValue([])
+fn rows(kind: string, d: {}, todos: [{}]) -> [{}] = kind == "todo" ? todos : kind == "todo_list" ? d.?lists.orValue([]) : kind == "project" ? [d.project.merge({why=d.project.purpose.statement})] : \
+    {card=d.?cards, milestone=d.?milestones, deliverable=d.?deliverables, requirement=d.?requirements, swot=d.?swots, member=d.?members, entry=d.?entries, cost_center=d.?cost_centers, revenue_center=d.?revenue_centers}[kind].orValue([])
 
-component Editor(kind: string, sid: string, at: string = "", project: {} = {}, d: {} = {}, todos: [{}] = [], board: string = "")
-    event close()
+component Editor(kind: string, sid: string, at: string = "", project: {} = {}, d: {} = {}, todos: [{}] = [], board: string = "", draft: {} = {})
+    # `draft` is what was changed and not saved: given back, the panel goes on with it.
+    event close(draft: {})
     event saved(kind: string, sid: string, fresh: bool)
     event removed(kind: string, row: {})
     let fresh = sid == ""
@@ -64,16 +85,20 @@ component Editor(kind: string, sid: string, at: string = "", project: {} = {}, d
     let had = fresh || !has(d.links) ? [] : linked(d, kind, sid)
     let name = head_field(kind)
     let own = {kind=kind, sid=sid}
-    state form: {} = row
-    state links: [{}] = at.contains(":") ? linkable(d).filter(x, x.kind + ":" + x.sid == at) : had
-    state step: string = ""
+    let shown = fields(fresh && kind == "project" ? "new project" : kind).filter(f, !(f[2] in ["templates", "lists"]) || size(choices(f[2], d, {})) > 1)
+    state first: {} = {form=row, links=(at.contains(":") ? linkable(d).filter(x, x.kind + ":" + x.sid == at) : had), step=""}.merge(draft.?first.orValue({}))
+    state form: {} = draft.?form.orValue(first.form)
+    state links: [{}] = draft.?links.orValue(first.links)
+    state step: string = draft.?step.orValue("")
+    state more: bool = false
     state error: string = ""
     state sure: bool = false
 
     # Only what was changed goes over the row as it is now, so what somebody else changed stays.
-    let numbers = fields(fresh && kind == "project" ? "new project" : kind).filter(f, f[2] == "number").map(f, f[0])
-    let typed = form.merge(numbers.transformMapEntry(i, n, {n: plain(form[n]) == "" ? 0.0 : double(plain(form[n]))}))
-    let changes = typed.keys().filter(k, typed[k] != row[?k].orValue(null) && !(k in ["why", "lead"]) && !(kind == "card" && k == "column")).transformMapEntry(i, k, {k: typed[k]})
+    let empty_is_none = shown.filter(f, f[2] == "maybe").map(f, f[0])
+    let numbers = shown.filter(f, f[2] == "number").map(f, f[0]) + empty_is_none
+    let typed = form.merge(numbers.transformMapEntry(i, n, {n: plain(form[n]) != "" ? double(plain(form[n])) : n in empty_is_none ? null : 0.0}))
+    let changes = typed.keys().filter(k, typed[k] != first.form[?k].orValue(null) && !(k in ["why", "lead"]) && !(kind == "card" && k == "column")).transformMapEntry(i, k, {k: typed[k]})
     let wrong = form[name].trim() == "" ? "Give it a " + name + " first." : numbers.exists(n, !plain(form[n]).matches("^[0-9]*[.]?[0-9]*$")) ? "The amount must be a number of zero or more." : ""
 
     action save = local
@@ -85,7 +110,9 @@ component Editor(kind: string, sid: string, at: string = "", project: {} = {}, d
             if wrong == "" && !fresh: read()
             if wrong == "" && fresh && kind == "project": create()
             if wrong == "" && fresh && kind in ["card", "milestone", "deliverable", "requirement", "swot"]: number()
-            if wrong == "" && fresh && kind in ["member", "entry", "cost_center", "todo"]: write(data=typed)
+            if wrong == "" && fresh && kind in ["member", "entry", "cost_center", "revenue_center", "todo", "todo_list"]: write(data=typed)
+    action leave = local
+        do: emit close(draft=(form == first.form && links == first.links && step == "" ? {} : {first=first, form=form, links=links, step=step}))
     action add_step = local
         do
             if kind == "requirement"
@@ -93,7 +120,7 @@ component Editor(kind: string, sid: string, at: string = "", project: {} = {}, d
             else
                 set form.checklist = form.checklist + [{text=step.trim(), done=false}]
             set step = ""
-    action create = call hero_planner.project.project_create(req={name=form.name.trim(), description=form.description, currency=form.currency.trim(), lead={name=form.lead.trim()}})
+    action create = call hero_planner.project.project_create(req={name=form.name.trim(), description=form.description, currency=form.currency.trim(), lead={name=form.lead.trim()}, from_template=form.from_template})
         on ok: write(data=result.merge({purpose=result.purpose.merge({statement=form.why})}))
         on err: set error = err.message
     action number = call hero_planner.project.project_code_next(req={project_sid=form.project_sid, kind=kind}.merge(kind == "swot" ? {prefix=form.kind.substring(0, 1).upperAscii()} : {}))
@@ -101,14 +128,14 @@ component Editor(kind: string, sid: string, at: string = "", project: {} = {}, d
         on err: set error = err.message
     action read = rpc(service="hero_planner", domain=domain(kind), method=kind + "_get", params=json.encode({sid=sid}))
         on ok
-            if kind == "project" && form.why != row.why
+            if kind == "project" && form.why != first.form.why
                 write(data=json.decode(result, Row).orValue({}).merge(changes).merge({purpose=json.decode(result, Row).orValue({}).purpose.merge({statement=form.why, changed_since_review=true})}))
             else
                 write(data=json.decode(result, Row).orValue({}).merge(changes))
         on err: set error = err.message
     action write(data: {}) = rpc(service="hero_planner", domain=domain(kind), method=kind + "_set", params=json.encode({data=data}))
         on ok
-            if kind == "card" && (fresh || form.column != row.column)
+            if kind == "card" && (fresh || form.column != first.form.column)
                 last(of=json.decode(result, string).orValue(""))
             else
                 tie(of=json.decode(result, string).orValue(""))
@@ -129,7 +156,7 @@ component Editor(kind: string, sid: string, at: string = "", project: {} = {}, d
     action send_link(of: string, todo: [{}]) = rpc(service="hero_planner", domain="plan", method=todo[0].method, params=json.encode(todo[0].params))
         on ok: link(of=of, todo=todo.slice(1))
         on err: set error = err.message
-    action remove = rpc(service="hero_planner", domain=(kind in ["project", "todo"] ? kind : "plan"), method=(kind == "project" ? "project_remove" : kind == "todo" ? "todo_delete" : "item_remove"), params=json.encode(kind == "project" ? {project_sid=sid} : kind == "todo" ? {sid=sid} : {item=own}))
+    action remove = rpc(service="hero_planner", domain=(domain(kind) == "todo" ? "todo" : kind == "project" ? kind : "plan"), method=(kind == "project" ? "project_remove" : domain(kind) == "todo" ? kind + "_delete" : "item_remove"), params=json.encode(kind == "project" ? {project_sid=sid} : domain(kind) == "todo" ? {sid=sid} : {item=own}))
         on ok: emit removed(kind=kind, row=row)
         on err
             set sure = false
@@ -137,18 +164,37 @@ component Editor(kind: string, sid: string, at: string = "", project: {} = {}, d
     command store "Save" keys="mod+s": save()
 
     Drawer ((fresh ? "New " : "Edit ") + noun(kind)) open=true width=430 gap=4
-        on close: emit close()
+        on close: leave()
         Entry (name == "name" ? "Name" : "Title") needed=true
             TextInput value<=>form[name] placeholder=(name == "name" ? "Name" : "What is it about?") width="fill" focus=true invalid=(error != "" && form[name].trim() == "")
         if error != ""
             Alert error tone=danger
-        for f in fields(fresh && kind == "project" ? "new project" : kind) key f[0] + f[2] max 20
+        for f in shown key f[0] + f[2] max 20
             if f[2] == "text"
                 Entry f[1]
-                    TextInput value<=>form[f[0]] placeholder={why="The purpose, in one sentence", lead="A name", currency="EUR", email="Email", response_note="In one sentence"}[?f[0]].orValue("") icon={lead="user", email="mail"}[?f[0]].orValue("") width="fill"
+                    TextInput value<=>form[f[0]] placeholder={why="The purpose, in one sentence", lead="A name", currency="EUR", email="Email", response_note="In one sentence", version="1.0", reference="Its number"}[?f[0]].orValue("") icon={lead="user", email="mail"}[?f[0]].orValue("") width="fill"
             elif f[2] == "number"
                 Entry f[1] needed=(kind == "entry")
                     TextInput value<=>form[f[0]] placeholder=(kind == "member" ? "20" : "0") icon=(kind == "member" ? "" : "wallet") width="fill"
+            elif f[2] == "maybe"
+                Entry f[1]
+                    TextInput value=plain(form[f[0]]) placeholder="None" icon="wallet" width="fill"
+                        on input: set form[f[0]] = value
+            elif f[2] == "yes"
+                Switch f[1] value<=>form[f[0]]
+            elif f[2] == "tags"
+                Entry f[1]
+                    TagInput value<=>form[f[0]]
+            elif f[2] == "color"
+                Entry f[1]
+                    ColorInput value<=>form[f[0]]
+            elif f[2] == "limits"
+                Disclosure f[1] open<=>more
+                    for w in limits() key w[0]
+                        Row gap=2 width="fill" align=center
+                            Text w[1] size=13 fill=true
+                            NumberInput min=0 max=10000 label=w[1] value<=>form.thresholds[w[0]] width="130px"
+                    Text ("With 0 it is the usual: " + limits().map(w, w[2]).join(", ") + ".") size=12.5 tone=mut
             elif f[2] == "area"
                 Entry f[1]
                     TextArea value<=>form[f[0]] placeholder="Anything worth knowing" height=110
@@ -170,7 +216,7 @@ component Editor(kind: string, sid: string, at: string = "", project: {} = {}, d
                 if form[f[0]] != null
                     DateInput value=iso(form[f[0]]) width="fill"
                         on change: set form[f[0]] = int(timestamp(value))
-                    Text (nice(form[f[0]]) + (when(form[f[0]]) == nice(form[f[0]]) ? "" : " · " + when(form[f[0]]))) size=12.5 tone=mut
+                    Text (weekday(form[f[0]]) + " " + nice(form[f[0]]) + (when(form[f[0]]) == nice(form[f[0]]) ? "" : " · " + when(form[f[0]]))) size=12.5 tone=mut
             elif f[2] == "steps"
                 Entry f[1]
                     Checklist form[f[0]] tick=(f[0] == "criteria" ? "accepted" : "done") step<=>step
@@ -179,21 +225,21 @@ component Editor(kind: string, sid: string, at: string = "", project: {} = {}, d
             elif f[2] == "links"
                 Entry f[1]
                     Links linkable(d).filter(x, related(kind, x.kind)) links<=>links hint=(kind == "swot" ? "Find a deliverable, requirement or milestone" : "Find something to link")
-            elif f[2] != "budgets" || form.kind == "cost"
+            elif f[2] != (form.?kind.orValue("") == "revenue" ? "budgets" : "sources")
                 Entry f[1]
-                    Select choices(f[2], d, form).map(c, c[0]) labels=choices(f[2], d, form).map(c, c[1]) value<=>form[f[0]] width="fill"
+                    Select options(f[2], d, form, form[f[0]]).map(c, c[0]) labels=options(f[2], d, form, form[f[0]]).map(c, c[1]) value<=>form[f[0]] width="fill"
         slot actions
-            if !fresh
+            if !fresh && editable(kind)
                 Button "Delete" icon="trash_2" icon_only=true tone=danger
                     on click: set sure = true
             Spacer
             Text "⌘S" size=12 tone=mut
             Button "Cancel"
-                on click: emit close()
+                on click: leave()
             Button (fresh ? "Create" : "Save") icon="check" tone=primary disabled=(read.running || write.running || create.running)
                 on click: save()
     Confirm ("Delete “" + text.end(form[name], 40) + "”?") open=sure verb="Delete"
-        effect = kind == "project" ? "Its board, plan, people and money go with it. This cannot be undone." : kind == "todo" ? "You can undo this for a few seconds." : "What is linked to it stays; the links go. This cannot be undone."
+        effect = kind == "project" ? "Its board, plan, people and money go with it. This cannot be undone." : kind == "todo" ? "You can undo this for a few seconds." : kind == "todo_list" ? "Only a list without to-dos can go." : "What is linked to it stays; the links go. This cannot be undone."
         on confirm: remove()
         on cancel: set sure = false
 
@@ -210,10 +256,10 @@ component Checklist(list: [{}], tick: string)
     bind step: string = ""
     event change(list: [{}])
     event add()
-    for i, x in list key string(i) + x.text max 100
+    for i, x in list key string(i) + x.text
         Row gap=2 width="fill" align=center
             Checkbox x.text value=x[tick] tone=success
-                on change: emit change(list=list.transformList(k, y, k == i ? y.merge({tick: !y[tick]}) : y))
+                on change: emit change(list=list.transformList(k, y, k != i ? y : y.merge({tick: !y[tick]}).merge(tick == "accepted" && y[tick] ? {accepted_by="", accepted_at=null} : {})))
             Spacer
             Button ("Remove " + x.text) icon="x" icon_only=true size=sm tone=ghost
                 on click: emit change(list=list.slice(0, i) + list.slice(i + 1))
@@ -230,7 +276,7 @@ component Links(all: [{}], hint: string)
     state find: string = ""
     let word = find.trim().lowerAscii()
     let more = all.filter(x, !has_link(links, x) && x.label.lowerAscii().contains(word)).slice(0, word == "" ? 3 : 6)
-    for x in links key x.kind + x.sid max 50
+    for x in links key x.kind + x.sid
         LinkLine x on=true
             on click: set links = links.filter(y, !(y.kind == x.kind && y.sid == x.sid))
     TextInput value<=>find placeholder=hint search=true width="fill"

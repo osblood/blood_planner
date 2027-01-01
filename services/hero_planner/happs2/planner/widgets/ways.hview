@@ -1,0 +1,113 @@
+# The plan in other ways than as a list: by state, over time, and how everything hangs together.
+import "widgets/parts"
+
+# ---- the milestones by their state ----
+
+component Stages(d: {})
+    event open(kind: string, sid: string, at: string)
+    event changed()
+    state to: string = ""
+    # Only the state goes over the row as it is now.
+    action move(of: string) = call hero_planner.plan.milestone_get(sid=of)
+        on ok: put(row=result.merge({state=to}))
+        on err: toast danger err.message
+    action put(row: {}) = call hero_planner.plan.milestone_set(data=row)
+        on ok: emit changed()
+        on err: toast danger err.message
+    Board d.milestones as m key="sid" columns=["planned", "in_progress", "done", "cancelled"] group="state" card_h=96 min_h=300
+        on move
+            if key != "" && row_of(d.milestones, key).state != column && !move.running && !put.running
+                set to = column
+                move(of=key)
+        head name
+            Row gap=2 pad_x=1.5 height=30 width="fill" align=center
+                Dot {planned="accent", in_progress="warning", done="success"}[?name].orValue("danger")
+                Text state_word(name) size=13.5 weight=medium
+                Text string(size(d.milestones.filter(m, m.state == name))) size=12.5 tone=mut
+        item m
+            Column gap=1.5 padding=3
+                on click: emit open(kind="milestone", sid=m.sid, at="")
+                Text text.end(title_of(m), 48) size=13.5 line=18 weight=medium
+                Spacer grow=true
+                Row gap=1.5 height=24 width="fill" align=center
+                    if m.target_date == null
+                        Text "No date yet" size=12 tone=mut
+                    elif m.state == "done" || m.state == "cancelled"
+                        Text nice(m.target_date) size=12 tone=mut
+                    else
+                        Due m.target_date
+                    Spacer
+                    if m.owner_sid != "" && name_of(d, m.owner_sid) != ""
+                        Avatar name_of(d, m.owner_sid) size=24
+
+# ---- over time ----
+
+fn bar_tone(d: {}, kind: string, sid: string) -> string = {late="danger", at_risk="warning", done="success", cancelled="default"}[?state_of(d, kind, sid).?label.orValue("")].orValue("accent")
+
+# A milestone is one day, a deliverable lasts from its start to the day it is due.
+component Timeline(d: {})
+    event open(kind: string, sid: string, at: string)
+    let dated = d.milestones.filter(m, m.target_date != null).map(m, {kind="milestone", sid=m.sid, title=title_of(m), start=day(m.target_date), end=day(m.target_date)}) \
+        + d.deliverables.filter(x, x.start != null || x.due != null).map(x, {kind="deliverable", sid=x.sid, title=title_of(x), start=day(x.start == null ? x.due : x.start), end=day(x.due == null ? x.start : x.due)})
+    let bare = size(d.milestones) + size(d.deliverables) - size(dated)
+    let today = day(int(ui.now))
+    let low = math.least(today, dated.map(x, x.start).sort().first().orValue(today)) - 7
+    let high = math.greatest(today, dated.map(x, x.end).sort().last().orValue(today)) + 14
+    fn part(n: int) -> string = string(math.greatest(0.0, n * 100.0 / (high - low))) + "%"
+    Panel gap=3
+        Head "Over time" note="milestones on their day, deliverables from start to due"
+        if size(dated) == 0
+            Nothing "calendar_days" title="Nothing has a date yet" text="Give a milestone or a deliverable a day, and it stands here."
+        else
+            Row width="fill" pad_x=2.5
+                Spacer width=200
+                Row fill=true
+                    Box height=12 width=part(today - low)
+                    Text ("Today, " + nice(int(ui.now))) size=12 tone=accent
+            for x in dated.sortBy(x, x.title).sortBy(x, x.start) key x.kind + x.sid
+                Row gap=0 pad_x=2.5 pad_y=1.5 radius=8 width="fill" align=center hover_bg="hover" label=("Open " + x.kind + " " + x.title)
+                    on click: emit open(kind=x.kind, sid=x.sid, at="")
+                    Text x.title size=13 nowrap=true width=200
+                    Row fill=true height=16 align=center tip=(x.start == x.end ? nice(x.start * 86400) : nice(x.start * 86400) + " to " + nice(x.end * 86400))
+                        Box height=12 width=part(x.start - low)
+                        if x.kind == "milestone"
+                            Icon "flag" size=14 tone=bar_tone(d, x.kind, x.sid)
+                            Text (" " + nice(x.start * 86400)) size=12 tone=mut nowrap=true
+                        else
+                            Box height=12 radius=6 bg=("solid_" + bar_tone(d, x.kind, x.sid)) width=part(math.greatest(2, x.end - x.start + 1))
+            if bare > 0
+                Text (string(bare) + (bare == 1 ? " has" : " have") + " no date, and " + (bare == 1 ? "is" : "are") + " not here.") size=12.5 tone=mut
+
+# ---- from the purpose to the code ----
+
+fn spots(d: {}, kind: string, rows: [{}]) -> [{}] = rows.map(x, cel.bind(s, state_of(d, kind, x.sid).?label.orValue(""), \
+    {id=kind + ":" + x.sid, label=x.code + "  " + x.?title.orValue(x.?name.orValue("")), sub=(kind == "measure" ? "Measure" : kind == "swot" ? "SWOT" : state_word(kind)) + (s == "" ? "" : " · " + state_word(s).lowerAscii()), tone=(s == "" || s == "open" || s == "planned" ? "" : state_tone(s)), word=s}))
+
+component Chain(d: {})
+    event open(kind: string, sid: string, at: string)
+    state only: string = "all"
+    state on: string = ""
+    let all = spots(d, "measure", d.measures) + spots(d, "swot", d.swots) + spots(d, "milestone", d.milestones) + spots(d, "requirement", d.requirements) + spots(d, "deliverable", d.deliverables) \
+        + d.code_links.map(c, c.repo).distinct().map(r, {id="repo:" + r, label=r, sub="Code", tone="accent", word=""})
+    let risky = all.filter(x, x.word in ["late", "at_risk"])
+    let gaps = all.filter(x, x.word == "gap")
+    let shown = only == "risk" ? risky : only == "gaps" ? gaps : all
+    # What comes first stands at the left, whichever way the link was made.
+    let ways = d.links.filter(l, l.rel in ["proves", "ships_in"]).map(l, {"from": l.to_kind + ":" + l.to_sid, to=l.from_kind + ":" + l.from_sid}) \
+        + d.links.filter(l, l.rel in ["needs", "met_by", "addressed_by"]).map(l, {"from": l.from_kind + ":" + l.from_sid, to=l.to_kind + ":" + l.to_sid}) \
+        + d.code_links.filter(c, c.item_kind != "project").map(c, {"from": c.item_kind + ":" + c.item_sid, to="repo:" + c.repo})
+    let at = all.filter(x, x.id == on).first().orValue({})
+    Panel gap=3
+        Head "From purpose to code" note=(string(size(all)) + " things, " + string(size(risky)) + " late or at risk, " + string(size(gaps)) + " with a gap")
+            Segmented ["all", "risk", "gaps"] labels=["Everything", "At risk", "Gaps"] value<=>only
+        if has(at.id)
+            Row gap=2.5 width="fill" align=center
+                Text at.label weight=medium nowrap=true fill=true
+                Text (string(size(ways.filter(w, w.to == at.id))) + " before it, " + string(size(ways.filter(w, w["from"] == at.id))) + " after it") size=12.5 tone=mut
+                if editable(ref(at.id).kind)
+                    Button "Open it" size=sm
+                        on click: emit open(kind=ref(at.id).kind, sid=ref(at.id).sid, at="")
+        DagGraph shown edges=ways selected=on height=520
+            on select: set on = key == on ? "" : key
+            empty
+                Nothing "circle_check" title=(only == "all" ? "Nothing is in the plan yet" : "Nothing here")

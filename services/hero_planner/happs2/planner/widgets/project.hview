@@ -3,25 +3,40 @@ import "widgets/parts"
 import "widgets/board"
 import "widgets/plan"
 import "widgets/money"
+import "widgets/share"
+import "widgets/report"
+import "widgets/code"
+import "widgets/copies"
 
-component ProjectPage(p: {}, d: {})
+# `home` is what sharing says of it; nothing when it is not read yet.
+component ProjectPage(p: {}, d: {}, home: {} = {})
     bind tab: string = "overview"
     bind board: string = ""
     event open(kind: string, sid: string, at: string)
     event changed()
     event attach(kind: string, sid: string)
+    event visit(to: string)
     # What the button at the top right makes on each tab.
     let new = {plan={kind="milestone", label="Milestone"}, swot={kind="swot", label="SWOT item"}, people={kind="member", label="Person"}, money={kind="entry", label="Entry"}}[?tab].orValue({kind="card", label="Card"})
     Title p.name note=(p.description == "" ? "No description yet" : text.end(p.description, 120))
         Pill health(p).word tone=health(p).tone size=md
         Button "Edit project" icon="pencil" icon_only=true
             on click: emit open(kind="project", sid=p.sid, at="")
+        Whole p
+            on visit: emit visit(to=to)
         Button new.label icon="plus" tone=primary
             on click: emit open(kind=new.kind, sid="", at="")
+    if home.?mine.orValue(true) == false
+        CopyNote p
+            on changed: emit changed()
     Tabs value<=>tab gap=4.5
         Tab "Overview" value="overview"
             Overview p d=d
                 on open: emit open(kind=kind, sid=sid, at=at)
+                on jump
+                    if kind == "board": set board = sid
+                    set tab = tab_of(kind)
+                    emit open(kind=kind, sid=sid, at="")
         Tab "Board" value="board"
             BoardPage d board<=>board
                 on open: emit open(kind="card", sid=sid, at=at)
@@ -29,6 +44,7 @@ component ProjectPage(p: {}, d: {})
         Tab "Plan" value="plan"
             Plan d
                 on open: emit open(kind=kind, sid=sid, at=at)
+                on changed: emit changed()
         Tab "SWOT" value="swot"
             Swot d
                 on open
@@ -38,12 +54,20 @@ component ProjectPage(p: {}, d: {})
         Tab "People" value="people"
             People d
                 on open: emit open(kind="member", sid=sid, at="")
+            Shared p mine=home.?mine.orValue(false)
+                on changed: emit changed()
         Tab "Money" value="money"
             Money d money=p.over.?money.orValue({})
                 on open: emit open(kind=kind, sid=sid, at="")
+        Tab "Code" value="code"
+            Code p d=d
+                on changed: emit changed()
+        Tab "Report" value="report"
+            Report p
 
 component Overview(p: {}, d: {})
     event open(kind: string, sid: string, at: string)
+    event jump(kind: string, sid: string)
     let cards = d.cards.filter(c, !c.archived)
     let ends = d.boards.map(b, b.columns.filter(k, k.done).map(k, b.sid + k.name)).flatten()
     let done = cards.filter(c, (c.board_sid + c.column) in ends).size()
@@ -88,12 +112,13 @@ component Overview(p: {}, d: {})
     Panel
         Head "Needs attention" note=(p.over.?signal_count.orValue(0) > size(shown) ? "the first " + string(size(shown)) + " of " + string(p.over.signal_count) : "")
         Signals shown
-            on jump: emit open(kind=kind, sid=sid, at="")
+            on jump: emit jump(kind=kind, sid=sid)
 
 component People(d: {})
     event open(sid: string)
+    let places = d.load.filter(l, l.target == "resource" && l.capacity > 0)
     Grid columns=3 min=280 gap=3.5
-        for m in d.members.filter(m, m.state != "left" && m.state != "removed") key m.sid max 200
+        for m in d.members.filter(m, m.state != "left" && m.state != "removed") key m.sid
             Column surface=card padding=4.5 gap=3.5 width="fill" hover_bg="hover" hover_border="accent" label=("Open " + m.name)
                 on click: emit open(sid=m.sid)
                 Row gap=3 width="fill" align=center
@@ -106,3 +131,10 @@ component People(d: {})
                 for l in d.load.filter(l, l.target == "member" && l.sid == m.sid) key l.sid max 1
                     Progress value=l.pct tone=(l.over ? "danger" : "success")
                     Text (string(l.pct) + "% booked for 30 days · " + string(l.open_items) + " open") size=12.5 tone=mut
+    if size(places) > 0
+        Panel
+            Head "Places and equipment" note="booked for 30 days"
+            for l in places key l.sid
+                Row gap=3 pad=2.5 width="fill" align=center
+                    Text l.name weight=medium nowrap=true fill=true
+                    Text (compact(l.booked) + " of " + compact(l.capacity) + " " + l.unit) size=12.5 tone=(l.over ? "solid_danger" : "mut")

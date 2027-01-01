@@ -1,17 +1,24 @@
 # The pages about everything: today, the projects and the to-dos.
 import "widgets/parts"
+import "widgets/share"
+import "widgets/copies"
 
-component Today(projects: [{}], mine: [{}], todos: [{}], loading: bool = false)
+component Today(projects: [{}], mine: [{}], todos: [{}], home: {} = {}, loading: bool = false)
+    event changed()
     event open(kind: string, sid: string)
     event visit(to: string)
     event jump(project: string, kind: string, sid: string)
     event example()
+    state every_one: bool = false
     let active = projects.filter(p, p.state == "active")
     let late = active.map(p, p.over.?signal_count.orValue(0)).sum()
+    let signals = active.map(p, signals_of(p, p.name)).flatten()
     let due = todos.filter(t, !t.done && t.?due_at.hasValue() && days_to(t.due_at) <= 0).size()
     Title "Today" note=(nice(int(ui.now)) + " · " + (late == 0 ? "nothing needs your attention" : string(late) + (late == 1 ? " thing needs" : " things need") + " your attention"))
         Button "New project" icon="plus" tone=primary
             on click: emit open(kind="project", sid="")
+    Invitations home
+        on changed: emit changed()
     if loading
         Skeleton rows=6
     elif size(projects) == 0
@@ -26,12 +33,15 @@ component Today(projects: [{}], mine: [{}], todos: [{}], loading: bool = false)
             Figure "calendar_days" tone=(due > 0 ? "danger" : "success") value=string(due) what="To-dos due"
         Grid columns=2 min=340 gap=3.5 align=start
             Panel
-                Head "Needs attention"
-                Signals projects.map(p, signals_of(p, p.name)).flatten().slice(0, 8)
+                Head "Needs attention" note=(late > math.least(8, size(signals)) ? "the first " + string(math.least(8, size(signals))) + " of " + string(late) : "")
+                Signals signals.slice(0, 8)
                     on jump: emit jump(project=project, kind=kind, sid=sid)
             Panel
-                Head "Yours to do" note="across all projects"
-                for x in mine key x.project_sid + x.item.kind + x.item.sid max 8
+                Head "Yours to do" note=(size(mine) > 8 && !every_one ? "the first 8 of " + string(size(mine)) : "across all projects")
+                    if size(mine) > 8
+                        Button (every_one ? "Show less" : "Show all") size=sm tone=ghost
+                            on click: set every_one = !every_one
+                for x in (every_one ? mine : mine.slice(0, 8)) key x.project_sid + x.item.kind + x.item.sid
                     Line ("Open " + x.title)
                         on click: emit jump(project=x.project_sid, kind=x.item.kind, sid=x.item.sid)
                         Column gap=1.25 fill=true
@@ -58,7 +68,7 @@ component Welcome
 component Tiles(projects: [{}])
     event visit(to: string)
     Grid columns=3 min=270 gap=3.5
-        for p in projects key p.sid max 200
+        for p in projects key p.sid
             Column surface=card padding=4.5 gap=3 width="fill" min_h=168 hover_bg="hover" hover_border="accent" label=("Open project " + p.name)
                 on click: emit visit(to=p.sid)
                 Row gap=2.5 width="fill" align=center
@@ -73,18 +83,20 @@ component Tiles(projects: [{}])
                         Icon "flag" size=13 tone=mut
                         Text (p.over.next.title + " · " + (p.over.next.target == null ? "no date" : when(p.over.next.target))) size=12.5 tone=mut nowrap=true fill=true
 
-component Projects(projects: [{}])
+component Projects(projects: [{}], templates: [{}] = [])
     event open(kind: string, sid: string)
     event visit(to: string)
     event example()
     state find: string = ""
     let word = find.trim().lowerAscii()
     Title "Projects" note=(string(size(projects)) + " in all")
+        Import
+            on visit: emit visit(to=to)
         Button "Example" icon="sparkles" tone=ghost
             on click: emit example()
         Button "New project" icon="plus" tone=primary
             on click: emit open(kind="project", sid="")
-    if size(projects) == 0
+    if size(projects) + size(templates) == 0
         Welcome
             on open: emit open(kind="project", sid="")
             on example: emit example()
@@ -92,27 +104,53 @@ component Projects(projects: [{}])
         TextInput value<=>find placeholder="Search projects" search=true width=320
         Tiles projects.filter(p, (p.name + " " + p.description).lowerAscii().contains(word))
             on visit: emit visit(to=to)
+        if size(templates) > 0
+            Row pad_top=2
+                Text "Templates" size=16 weight=medium
+            Tiles templates.filter(p, (p.name + " " + p.description).lowerAscii().contains(word))
+                on visit: emit visit(to=to)
 
-component Todos(todos: [{}], gone: string)
-    event open(sid: string)
+component Todos(todos: [{}], lists: [{}], gone: string)
+    # Which list is shown: its sid, or "" for all of them.
+    bind list: string = ""
+    event open(kind: string, sid: string, at: string)
     event changed()
+    event removed(row: {})
     event undo()
     state quick: string = ""
     state all: bool = false
-    let open = todos.filter(t, !t.done)
-    let done = size(todos) - size(open)
-    action add = call hero_planner.todo.todo_set(data={title=quick.trim()})
+    let one = row_of(lists, list)
+    let here = todos.filter(t, !has(one.sid) || t.todo_list_sid == list)
+    let open = here.filter(t, !t.done)
+    let done = size(here) - size(open)
+    action add = call hero_planner.todo.todo_set(data={title=quick.trim(), todo_list_sid=one.?sid.orValue("")})
         on ok
             set quick = ""
             emit changed()
-    action complete(of: string) = call hero_planner.todo.todo_complete(sid=of)
+    action complete(of: string) = call hero_planner.todo.todo_complete(todo_sid=of)
         on ok: emit changed()
-    action reopen(of: string) = call hero_planner.todo.todo_reopen(sid=of)
+    action remove(row: {}) = call hero_planner.todo.todo_delete(sid=row.sid)
+        on ok: emit removed(row=row)
+    action reopen(of: string) = call hero_planner.todo.todo_reopen(todo_sid=of)
         on ok: emit changed()
     Title "To-dos" note=(size(open) == 0 ? "All done" : string(size(open)) + " open")
         if done > 0
             Button (all ? "Hide done" : "Show " + string(done) + " done") tone=ghost size=sm
                 on click: set all = !all
+        if has(one.sid)
+            Button "Change this list" icon="pencil" icon_only=true
+                on click: emit open(kind="todo_list", sid=one.sid, at="")
+        Button "New list" icon="folder_plus"
+            on click: emit open(kind="todo_list", sid="", at="")
+    if size(lists) > 0
+        Row gap=1.5 width="fill" align=center wrap=true
+            Chip "All" on=(!has(one.sid))
+                on click: set list = ""
+            for l in lists.sortBy(l, l.name.lowerAscii()) key l.sid
+                Chip (l.name + "  " + string(size(todos.filter(t, !t.done && t.todo_list_sid == l.sid)))) on=(l.sid == list)
+                    on click: set list = l.sid
+    if has(one.sid) && one.description != ""
+        Text one.description tone=mut
     Row gap=2.5 width="fill" align=center
         TextInput value<=>quick placeholder="What has to be done? Press Enter to add it" icon="plus" size=lg fill=true
             on enter: add()
@@ -129,7 +167,7 @@ component Todos(todos: [{}], gone: string)
             Nothing "check_check" title="Nothing to do" text="Type above what you do not want to forget."
     else
         Panel pad=2.5 gap=0.5
-            for t in (all ? todos : open) key t.sid max 500
+            for t in (all ? here : open) key t.sid
                 Row gap=1 width="fill" align=center pad_x=2.5
                     Checkbox "" value=t.done tone=success label=("Done: " + t.title)
                         on change
@@ -138,9 +176,13 @@ component Todos(todos: [{}], gone: string)
                             else
                                 complete(of=t.sid)
                     Line ("Edit " + t.title)
-                        on click: emit open(sid=t.sid)
+                        on click: emit open(kind="todo", sid=t.sid, at="")
                         Text t.title size=14.5 tone=(t.done ? "mut" : "") nowrap=true fill=true
                         if !t.done
                             if t.priority == "urgent"
                                 Pill "Urgent" tone=danger
+                            if !has(one.sid) && t.todo_list_sid != ""
+                                Pill row_of(lists, t.todo_list_sid).?name.orValue("?")
                             Due t.?due_at.orValue(null)
+                    Button ("Remove " + t.title) icon="trash_2" icon_only=true size=sm tone=ghost
+                        on click: remove(row=t)

@@ -1,0 +1,106 @@
+# A project as a file, from a file, and as the start of another one.
+import "widgets/parts"
+
+# What can be done with a whole project.
+component Whole(p: {})
+    event visit(to: string)
+    state copying: bool = false
+    state name: string = ""
+    state bare: bool = false
+    state error: string = ""
+    action export = call hero_planner.project.project_export(project_sid=p.sid)
+        on ok: save {name=p.name.trim().lowerAscii().replace(" ", "_").replace("/", "_") + ".json", text=result}
+        on err: toast danger err.message
+    action clone = call hero_planner.project.project_clone(req={project_sid=p.sid, name=name.trim(), structure_only=bare})
+        on ok
+            if bare
+                mark(row=result)
+            else
+                done(of=result.sid)
+        on err: set error = err.message
+    # The service copies only the structure; that it is a template is said here.
+    action mark(row: {}) = call hero_planner.project.project_set(data=row.merge({template=true}))
+        on ok: done(of=row.sid)
+        on err: set error = err.message
+    action done(of: string) = local
+        do
+            set copying = false
+            toast success (bare ? "The template is ready" : "The copy is ready")
+            emit visit(to=of)
+    Row gap=2 align=center
+        MenuButton "•••" title="More"
+            menu
+                MenuItem "Copy this project" icon="copy"
+                    on click
+                        set name = p.name + " copy"
+                        set bare = false
+                        set error = ""
+                        set copying = true
+                MenuItem "Make a template of it" icon="layout_dashboard"
+                    on click
+                        set name = p.name + " template"
+                        set bare = true
+                        set error = ""
+                        set copying = true
+                MenuItem "Save as a file" icon="download"
+                    on click: export()
+        Modal (bare ? "Make a template" : "Copy this project") open=copying width=440
+            on close: set copying = false
+            Column gap=4 width="fill"
+                Field "Name"
+                    TextInput value<=>name placeholder="Name of the copy" width="fill" focus=true
+                        on enter: clone()
+                Text (bare ? "It has the plan and the board, without people, cards and entries. A new project can start from it." : "It has everything that is in this project.") size=12.5 tone=mut
+                if error != ""
+                    Alert error tone=danger
+            slot actions
+                Spacer
+                Button "Cancel"
+                    on click: set copying = false
+                Button (bare ? "Make it" : "Copy") tone=primary busy=(clone.running || mark.running) disabled=(name.trim() == "")
+                    on click: clone()
+
+component Import
+    event visit(to: string)
+    state open: bool = false
+    state file: string = ""
+    state text: string = ""
+    state name: string = ""
+    state error: string = ""
+    action bring = call hero_planner.project.project_import(req={json=text, name=name.trim()})
+        on ok
+            set open = false
+            set text = ""
+            toast success "The project is here"
+            emit visit(to=result.sid)
+        on err: set error = err.message
+    Button "From a file" icon="upload" tone=ghost
+        on click
+            set file = ""
+            set text = ""
+            set name = ""
+            set error = ""
+            set open = true
+    Modal "A project from a file" open=open width=520
+        on close: set open = false
+        Column gap=4 width="fill"
+            Field "The file that was saved"
+                FilePicker accept=".json"
+                    on files
+                        set file = files[0].name
+                        set text = base64.text(files[0].data)
+            if file != ""
+                Text (file + " is read") size=12.5 tone=success
+            else
+                Field "Or its text"
+                    TextArea value<=>text placeholder="Paste it here" height=110
+            Field "Name" hint="Leave it empty to keep its own name"
+                TextInput value<=>name placeholder="Another name" width="fill"
+            if error != ""
+                Alert error tone=danger
+        slot actions
+            Spacer
+            Button "Cancel"
+                on click: set open = false
+            Button "Import" tone=primary busy=bring.running disabled=(text.trim() == "")
+                on click: bring()
