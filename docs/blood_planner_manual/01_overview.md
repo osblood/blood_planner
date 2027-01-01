@@ -2,6 +2,8 @@
 
 Blood Planner (`hplanner`) is a single-binary project planning service and desktop workspace that connects strategic purpose to day-to-day execution. It combines Kanban boards, milestones, requirements, deliverables, SWOT risk tracking, team capacity, budgets, personal to-dos, and cross-Hero project sharing in one unified tool.
 
+> **Part of Hero OS.** [Hero OS](https://bloodos.twin.tf/hero-os/) is all our apps together: one place to work for people and agents, on a machine that is yours. `hplanner` is one of them.
+
 ## Two Native Desktop Experiences
 
 You can open your live Planner workspace either inside **Blood Navigator** (`hnav`) or as a standalone native **BloodHeroUI** window (`hplanner_ui`). Both interfaces talk to the same local `hero_planner` binary RPC service, share identical views and keyboard shortcuts, and support instant Light and Dark theme switching.
