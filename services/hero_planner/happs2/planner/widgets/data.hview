@@ -60,6 +60,16 @@ fn linked(d: {}, kind: string, sid: string) -> [{}] = d.links \
 fn has_link(list: [{}], x: {}) -> bool = list.exists(y, y.kind == x.kind && y.sid == x.sid)
 fn in_milestone(d: {}, kind: string, sid: string, milestone: string) -> bool = linked(d, kind, sid).exists(x, x.kind == "milestone" && (milestone == "" || x.sid == milestone))
 
+# ---- what was deleted, and comes back ----
+
+fn undoable(kind: string) -> bool = kind in ["todo", "card", "swot", "entry"]
+# All that goes with an item, as the calls that bring it back once the row itself has its new number.
+fn lost_with(d: {}, kind: string, sid: string) -> [{}] = \
+    d.links.filter(l, l.from_kind == kind && l.from_sid == sid || l.to_kind == kind && l.to_sid == sid).map(l, {domain="plan", method="link_set", data=l, at=(l.from_kind == kind && l.from_sid == sid ? "from_sid" : "to_sid")}) \
+    + d.notes.filter(x, x.item_kind == kind && x.item_sid == sid).map(x, {domain="plan", method="note_set", data=x, at="item_sid"}) \
+    + d.bookings.filter(x, x.item_kind == kind && x.item_sid == sid).map(x, {domain="resource", method="booking_set", data=x, at="item_sid"}) \
+    + d.code_links.filter(x, x.item_kind == kind && x.item_sid == sid).map(x, {domain="code", method="code_link_set", data=x, at="item_sid"})
+
 # ---- the order of rows ----
 
 fn in_order(projects: [{}]) -> [{}] = projects.sortBy(p, p.name.lowerAscii()).sortBy(p, p.state == "active" ? 0 : 1)
@@ -70,7 +80,7 @@ fn sorted(d: {}) -> {} = d.merge({milestones=d.milestones.sortBy(m, m.title).sor
 # ---- the palette ----
 
 fn commands(projects: [{}], d: {}) -> [{}] = [
-    {label="", items=[{id="page:today", label="Today", icon="layout_dashboard"}, {id="page:projects", label="All projects", icon="folder"}, {id="page:todos", label="To-dos", icon="list_checks"}]}, \
+    {label="", items=[{id="page:today", label="Today", icon="layout_dashboard"}, {id="page:projects", label="All projects", icon="folder"}, {id="page:todos", label="To-dos", icon="list_checks"}, {id="page:vault", label="This planner", icon="settings"}]}, \
     {label="", items=[{id="new:project", label="New project", icon="folder_plus"}, {id="new:todo", label="New to-do", icon="circle_plus"}] + (has(d.cards) ? [{id="new:card", label="New card", icon="square_pen"}, {id="new:milestone", label="New milestone", icon="flag"}, {id="new:swot", label="New SWOT item", icon="shield"}] : [])}, \
     {label="", items=(has(d.cards) ? linkable(d).map(x, {id=x.kind + ":" + x.sid, label=x.label, icon=item_icon(x.kind)}) : [])}, \
     {label="", items=projects.map(p, {id="project:" + p.sid, label=p.name, icon="arrow_right"})}, \

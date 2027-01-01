@@ -8,7 +8,7 @@ hero_proc under another name, because `hplanner --start` takes an entry `hero_pl
 make            # shows all it can do
 make check      # what must be good before a push
 make run        # builds it, installs it as hplanner, and starts it under hero_proc. It answers as hero_planner
-make app-run    # the planner in a window, on that server
+make happ-test  # the planner happ, used from start to end on that server, off the screen
 make memory     # how much memory it uses, beside the Rust one
 ```
 
@@ -17,8 +17,7 @@ It needs Blood 0.0.29, and `blood_lib` and `blood_oschema` beside this repo. `ma
 | Folder | What it holds |
 |---|---|
 | `server` | the program: `<domain>_live.blood` are the methods, `<domain>_rules.blood` what a row must obey |
-| [ui](ui/README.md) | the planner in a window, made with BloodHeroUI |
-| `services/hero_planner` | the contract, copied from hero_planner: schemas and intents. `make contract` copies it again. Do not edit it here; the screens in `happs2` are ours |
+| `services/hero_planner` | the contract, copied from hero_planner: schemas and intents. `make contract` copies it again. Do not edit it here; the screens in `happs2` are ours: [the planner happ](docs/planner_happ.md) |
 | [compatibility_test](compatibility_test/README.md) | a client in Rust and one in Blood: the same answers, and a file that is whole |
 | [integration_test](integration_test/README.md) | the server under hero_proc, with many writers and a `kill -9` |
 

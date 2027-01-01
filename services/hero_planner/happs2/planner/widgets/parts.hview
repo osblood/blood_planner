@@ -26,8 +26,8 @@ component Due(t: int)
 
 # The head of a page: its name, what is to say about it, and what can be done.
 component Title(name: string, note: string)
-    Row gap=2.5 width="fill" align=center
-        Column gap=1.75 fill=true
+    Row gap=2.5 width="fill" align=center wrap=true
+        Column gap=1.75 fill=true min_w=220
             Text name size=26 weight=bold
             Text note size=13.5 tone=mut
         slot

@@ -4,17 +4,14 @@ Get Blood Planner running, explore a complete sample project, and create your fi
 
 ## Step 1: Start the Service and Open the App
 
-Make sure `hplanner` is running under `hero_proc`, then launch either the embedded Blood Navigator happ or the standalone native window.
+Make sure `hplanner` is running under `hero_proc`, then open the happ that it has in it with Blood Navigator.
 
 ```bash
 # Check that the Planner service is running (or start it)
 hplanner --status || hplanner --start
 
-# Option A: Open inside Blood Navigator (hnav) from the embedded happ
+# Open it in Blood Navigator
 hnav --app blood_planner/planner
-
-# Option B: Open the standalone native window
-hplanner_ui
 ```
 
 When the service is unreachable, Planner displays an offline banner with a retry button rather than losing your place. Pressing `⌘R` reconnects and reloads all active views.
@@ -48,7 +45,7 @@ Planner immediately provisions a default Kanban board with five columns (`Backlo
 
 ## Step 5: Navigate Faster with Keyboard Shortcuts
 
-Planner is built for rapid keyboard navigation across both `hnav` and `hplanner_ui` (on Linux and Windows, substitute `Ctrl` for `⌘` and `Alt` for `⌥`).
+Planner is built for rapid keyboard navigation (on Linux and Windows, substitute `Ctrl` for `⌘` and `Alt` for `⌥`).
 
 | Shortcut | Action | Where It Works |
 |---|---|---|

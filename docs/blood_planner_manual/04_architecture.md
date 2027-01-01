@@ -1,6 +1,6 @@
 # Architecture and Data Flow
 
-Blood Planner is engineered as a lean, single-binary service (`hplanner`) paired with two thin native front ends (`hnav` and `hplanner_ui`). All business logic, tracking calculations, storage, and peer synchronization live in the server so every client sees identical state.
+Blood Planner is engineered as a lean, single-binary service (`hplanner`) with one thin front end: a happ that it carries in it and that Blood Navigator (`hnav`) shows. All business logic, tracking calculations, storage, and peer synchronization live in the server so every client sees identical state.
 
 ## System Topology and Service Domains
 

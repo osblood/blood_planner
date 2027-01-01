@@ -4,15 +4,15 @@ Blood Planner (`hplanner`) is a single-binary project planning service and deskt
 
 > **Part of Hero OS.** [Hero OS](https://bloodos.twin.tf/hero-os/) is all our apps together: one place to work for people and agents, on a machine that is yours. `hplanner` is one of them.
 
-## Two Native Desktop Experiences
+## One Window, in Blood Navigator
 
-You can open your live Planner workspace either inside **Blood Navigator** (`hnav`) or as a standalone native **BloodHeroUI** window (`hplanner_ui`). Both interfaces talk to the same local `hero_planner` binary RPC service, share identical views and keyboard shortcuts, and support instant Light and Dark theme switching.
+You open your live Planner workspace inside **Blood Navigator** (`hnav`). It talks to the local `hero_planner` binary RPC service, fits a narrow window too, and switches between Light and Dark at once.
 
 <!-- mdbooklet:image width="100%" align="center" caption="Blood Planner Today dashboard running in Blood Navigator (hnav, Light theme): live KPI cards, Needs attention alerts, Yours to do queue, and Active projects sidebar." -->
 ![Blood Planner Today dashboard in Blood Navigator (Light theme)](img/01_today_light.png)
 
-<!-- mdbooklet:image width="100%" align="center" caption="Standalone native Blood Planner window (hplanner_ui, Dark theme) displaying the same live Today dashboard over binary RPC." -->
-![Blood Planner native window in Dark theme](img/08_native_dark.png)
+<!-- mdbooklet:image width="100%" align="center" caption="The same Today dashboard in the Dark theme." -->
+![Blood Planner Today dashboard in the Dark theme](img/08_today_dark.png)
 
 ## What You Can Plan and Track
 

@@ -32,11 +32,11 @@ component Code(p: {}, d: {})
             emit changed()
     Panel gap=3
         Head "Link a repo" note=(known.loading ? "" : size(names) == 0 ? "Foundry shows no repos now: type the name" : "")
-        Row gap=2.5 width="fill" align=center
+        Row gap=2.5 width="fill" align=center wrap=true
             if size(names) > 0
                 Select ([""] + names) labels=(["Pick a repo"] + names) value=(repo in names ? repo : "") width="200px"
                     on change: set repo = value
-            TextInput value<=>repo placeholder="Name of the repo" fill=true
+            TextInput value<=>repo placeholder="Name of the repo" fill=true min_w=200
             Select ([""] + items.map(x, x.kind + ":" + x.sid)) labels=(["The whole project"] + items.map(x, x.label)) value<=>what width="220px"
         Row gap=2.5 width="fill" align=center
             TextInput value<=>note placeholder="What it does for the project" fill=true
@@ -69,9 +69,10 @@ component Code(p: {}, d: {})
             for l in d.code_links.filter(l, l.repo == r.repo) key l.sid
                 Row gap=2 pad_x=2.5 width="fill" align=center
                     Icon "link_2" size=13 tone=mut
-                    Text ((l.item_kind == "project" ? "The whole project" : items.filter(x, x.kind == l.item_kind && x.sid == l.item_sid).map(x, x.label).first().orValue(state_word(l.item_kind))) + (l.path == "" ? "" : " · " + l.path) + (l.issue == 0 ? "" : " · #" + string(l.issue)) + (l.note == "" ? "" : " · " + l.note)) size=13 nowrap=true fill=true
-                    for w in wrong.filter(w, w.link_sid == l.sid) key w.problem
-                        Pill w.problem tone=danger
+                    Column gap=1 fill=true
+                        Text ((l.item_kind == "project" ? "The whole project" : items.filter(x, x.kind == l.item_kind && x.sid == l.item_sid).map(x, x.label).first().orValue(state_word(l.item_kind))) + (l.path == "" ? "" : " · " + l.path) + (l.issue == 0 ? "" : " · #" + string(l.issue)) + (l.note == "" ? "" : " · " + l.note)) size=13 nowrap=true
+                        for w in wrong.filter(w, w.link_sid == l.sid) key w.problem
+                            Text w.problem size=12.5 tone=danger
                     Button ("Unlink " + r.repo) icon="x" icon_only=true size=sm tone=ghost
                         on click: unlink(l=l)
             if looked_at == r.repo
@@ -126,8 +127,8 @@ component Issues(repo: string)
                     Pill state_word(i.?priority.orValue("none")) tone=({critical="danger", major="warning"}[?i.?priority.orValue("")].orValue("default"))
                 empty
                     Text "No issues here" tone=mut size=12.5
-            Row gap=2.5 width="fill" align=center
-                TextInput value<=>title placeholder="What has to be done in this repo?" fill=true
+            Row gap=2.5 width="fill" align=center wrap=true
+                TextInput value<=>title placeholder="What has to be done in this repo?" fill=true min_w=220
                 Select kinds labels=kinds.map(k, k == "changerequest" ? "Change" : state_word(k)) value<=>kind width="140px"
                 Select ["critical", "major", "minor", "low"] labels=["Critical", "Major", "Minor", "Low"] value<=>weight width="120px"
             TagInput value<=>labels placeholder="Add a label"

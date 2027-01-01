@@ -5,6 +5,7 @@ component BoardPage(d: {})
     bind board: string = ""
     event open(sid: string, at: string)
     event changed()
+    event removed(row: {})
     let b = d.boards.filter(b, board == "" || b.sid == board).first().orValue({})
     let ends = b.?columns.orValue([]).filter(k, k.done).map(k, k.name)
 
@@ -21,21 +22,27 @@ component BoardPage(d: {})
             toast danger err.message
             emit changed()
 
+    action remove(row: {}) = call hero_planner.plan.item_remove(item={kind="card", sid=row.sid})
+        on ok: emit removed(row=row)
+        on err: toast danger err.message
+
     if !has(b.sid)
         Nothing "columns_2" title="This project has no board"
     else
         if size(d.boards) > 1
             Segmented d.boards.map(x, x.sid) labels=d.boards.map(x, x.name) value=b.sid look="line"
                 on change: set board = value
-        Board d.cards.filter(c, c.board_sid == b.sid && !c.archived).sortBy(c, c.position) as c key="sid" columns=b.columns.map(k, k.name) group="column" card_h=104 min_h=380
+        Board d.cards.filter(c, c.board_sid == b.sid && !c.archived).sortBy(c, c.position) as c key="sid" columns=b.columns.map(k, k.name) group="column" card_h=116 min_h=380
             on move
                 if key != "": move(card=key, column=column, place=position)
             head name
                 Lane b.columns.filter(k, k.name == name)[0] count=size(cards_in(d, b.sid, name))
                     on add: emit open(sid="", at=b.sid + "|" + name)
             item c
-                Card c ends=ends who=name_of(d, c.owner_sid)
+                Card c ends=ends who=name_of(d, c.owner_sid) columns=b.columns.map(k, k.name)
                     on open: emit open(sid=c.sid, at="")
+                    on move: move(card=c.sid, column=to, place=size(cards_in(d, b.sid, to)))
+                    on remove: remove(row=c)
 
 # What is to be sent so that `card` stands before the one that is at `place` now.
 fn moves(list: [{}], card: {}, column: string, place: int) -> [{}] = cel.bind(was, list.map(c, c.sid).indexOf(card.sid), \
@@ -56,14 +63,27 @@ component Lane(column: {}, count: int)
         Row height=64 width="fill" align=center justify=center
             Text "No cards" size=12.5 tone=mut
 
-component Card(c: {}, ends: [string], who: string)
+component Card(c: {}, ends: [string], who: string, columns: [string])
     event open()
+    event move(to: string)
+    event remove()
     let done = c.column in ends
     let late = is_late(c.?due.orValue(null)) && !done
     let ticked = c.checklist.filter(x, x.done).size()
     Column gap=1.5 padding=3 border=(late ? "danger" : "")
         on click: emit open()
-        Text text.end(c.title, 48) size=13.5 line=18 weight=medium tone=(done ? "mut" : "")
+        Row gap=1 width="fill" align=start
+            Text text.end(c.title, 44) size=13.5 line=18 weight=medium tone=(done ? "mut" : "") fill=true
+            MenuButton icon="ellipsis_vertical" size=sm title=("Actions for " + c.title) quiet=true
+                menu
+                    MenuItem "Open" icon="pencil"
+                        on click: emit open()
+                    for k in columns.filter(k, k != c.column) key k
+                        MenuItem ("Move to " + k) icon="arrow_right"
+                            on click: emit move(to=k)
+                    MenuSeparator
+                    MenuItem "Delete" icon="trash_2" tone=danger
+                        on click: emit remove()
         Spacer grow=true
         Row gap=1.5 height=24 width="fill" align=center
             if c.?due.orValue(null) != null && !done

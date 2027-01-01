@@ -1,0 +1,56 @@
+# The planner itself: who you are to it, whether it is well, where programs reach it, and how much it holds.
+import "widgets/parts"
+
+component Vault(projects: [{}])
+    event changed()
+    event example()
+    query who = hero_planner.system.system_whoami()
+    query well = hero_planner.system.system_health()
+    query door = hero_planner.system.system_mcp_info()
+    query counts = hero_planner.system.system_counts(project_sid="")
+    let me = who.?value.orValue({})
+    let path = door.?value.?mcp_path.orValue("")
+    let rows = counts.?value.orValue([])
+    action reset = call hero_planner.system.system_reset()
+        confirm {title="Delete every project?", effect=string(size(projects)) + " projects go, with their plans, boards, people and money. Your to-dos stay. This cannot be undone.", verb="Delete all projects", type="Planner"}
+        on ok
+            toast (string(result) + " rows are deleted")
+            reload counts
+            emit changed()
+        on err: toast danger err.message
+    Title "This planner" note="who you are to it, how it is, and what it holds"
+    for q in [who, well, door, counts].filter(q, has(q.error)).slice(0, 1) key "fault"
+        LoadError of=q title="The planner did not answer everything" retry=true
+            on retry
+                reload who
+                reload well
+                reload door
+                reload counts
+    Grid columns=2 min=320 gap=3.5 align=start
+        Panel gap=3
+            Head "Who you are"
+            KeyValue [["Name", me.?username.orValue("") == "" ? "None" : me.username], ["Key", me.?key.orValue("") == "" ? "None: you are at the Hero itself" : text.middle(me.key, 24)], ["May manage it", me.?is_admin.orValue(false) ? "Yes" : "No"]]
+        Panel gap=3
+            Head "The service"
+                if has(well.value)
+                    Pill (well.value == "ok" ? "Well" : well.value) tone=(well.value == "ok" ? "success" : "danger")
+            KeyValue [["For agents (MCP)", path], ["Domains", door.?value.?domains.orValue([]).join(", ")]]
+            Row
+                CopyButton path label="Copy the address" what="the address, on the router of this Hero" size=sm disabled=(path == "")
+    Panel gap=3
+        Head "What it holds" note=(string(rows.map(r, r.count).sum()) + " rows in " + string(size(projects)) + " projects")
+        Grid columns=4 min=170 gap=2
+            for r in rows key r.kind
+                Row gap=2 pad_y=1 width="fill"
+                    Text state_word(r.kind) tone=mut fill=true
+                    Text string(r.count) weight=medium
+                    Spacer width=12
+    Panel gap=3
+        Head "Start over" note="an example shows every page with something in it"
+        Row gap=2.5 width="fill" align=center
+            Button "Add the example" icon="sparkles" disabled=(!me.?is_admin.orValue(false))
+                on click: emit example()
+            Button "Delete all projects" icon="trash_2" tone=danger busy=reset.running disabled=(!me.?is_admin.orValue(false) || size(projects) == 0)
+                on click: reset()
+            if has(who.value) && !me.?is_admin.orValue(false)
+                Text "Only somebody who manages this Hero can do this." size=12.5 tone=mut

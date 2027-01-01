@@ -6,7 +6,7 @@ component Plan(d: {})
     event open(kind: string, sid: string, at: string)
     event changed()
     state way: string = "list"
-    Row gap=3 width="fill" align=center
+    Row gap=3 width="fill" align=center wrap=true
         Text (string(size(d.milestones)) + " milestones · " + string(size(d.requirements)) + " requirements · " + string(size(d.deliverables)) + " deliverables") size=12.5 tone=mut fill=true
         Segmented ["list", "stages", "time", "chain"] labels=["List", "By state", "Over time", "How it fits"] value<=>way
     if way == "stages"
@@ -60,7 +60,8 @@ component Steps(list: [{}], d: {})
     event open(kind: string, sid: string)
     for x in list key x.of + x.sid
         Row width="fill"
-            Spacer width=36
+            if ui.width >= 600
+                Spacer width=36
             Line ("Open " + x.of + " " + x.title)
                 on click: emit open(kind=x.of, sid=x.sid)
                 Icon item_icon(x.of) size=16 tone=mut
@@ -69,7 +70,7 @@ component Steps(list: [{}], d: {})
 
 component Status(s: {})
     if has(s.label)
-        if s.progress_of != ""
+        if s.progress_of != "" && ui.width >= 600
             Text s.progress_of size=12.5 tone=mut
         Pill state_word(s.label) tone=state_tone(s.label)
 
@@ -85,10 +86,15 @@ component Swot(d: {})
         {kind="threat", name="Threats", note="outside, hurts", icon="shield", tone="danger", ask="What could go wrong around it?"}]
     let risks = d.swots.filter(x, is_risk(x) && x.state != "closed")
     let bare = risks.filter(x, state_of(d, "swot", x.sid).?label == "gap").size()
+    state only: string = "all"
+    let shown = only == "risks" ? risks : only == "bare" ? risks.filter(x, state_of(d, "swot", x.sid).?label == "gap") : d.swots
+    Row gap=3 width="fill" align=center wrap=true
+        Text (sides.map(s, string(size(d.swots.filter(x, x.kind == s.kind))) + " " + s.name.lowerAscii()).join(" · ") + " · " + string(size(risks)) + " open risks, " + string(bare) + " without an answer") size=12.5 tone=mut fill=true
+        Segmented ["all", "risks", "bare"] labels=["Everything", "Open risks", "No answer"] value<=>only
     if bare > 0
         Alert "Attach what answers it, or open it and accept it." title=(bare == 1 ? "1 risk has no answer yet" : string(bare) + " risks have no answer yet") tone=warning
     Grid columns=2 min=330 gap=3.5 align=start
-        for s in sides key s.kind max 4
+        for s in (only == "all" ? sides : sides.filter(s, is_risk(s))) key s.kind max 4
             Panel pad=4 gap=1
                 Row gap=3 pad_x=1.5 pad_y=1 width="fill" align=center
                     Badge s.icon tone=s.tone
@@ -97,13 +103,13 @@ component Swot(d: {})
                         Text s.note size=12.5 tone=mut
                     Button ("Add to " + s.name.lowerAscii()) icon="plus" icon_only=true size=sm
                         on click: emit open(kind="swot", sid="", at=s.kind)
-                for x in d.swots.filter(x, x.kind == s.kind) key x.sid
+                for x in shown.filter(x, x.kind == s.kind) key x.sid
                     SwotLine x by=linked(d, "swot", x.sid) bare=(state_of(d, "swot", x.sid).?label == "gap")
                         on open: emit open(kind=kind, sid=sid, at="")
                         on attach: emit attach(sid=x.sid)
                 empty
                     Row pad_x=2.5 pad_y=3
-                        Text s.ask size=12.5 tone=mut
+                        Text (only == "all" ? s.ask : "Nothing here") size=12.5 tone=mut
     if risks.exists(x, risk(x) > 0)
         RiskMap risks
             on open: emit open(kind="swot", sid=sid, at="")

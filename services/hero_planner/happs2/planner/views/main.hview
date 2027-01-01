@@ -7,14 +7,21 @@ import "widgets/sidebar"
 import "widgets/pages"
 import "widgets/project"
 import "widgets/editor"
+import "widgets/vault"
 
 # Where you are. `edit` is what the panel at the right is open for: at = what a new item is made for.
-state page: string = "today" route
-state sid: string = "" route
-state tab: string = "overview" route
-state board: string = "" route
-state todo_list: string = "" route
+state page: string = "today" route keep
+state sid: string = "" route keep
+state tab: string = "overview" route keep
+state board: string = "" route keep
+state todo_list: string = "" route keep
+# A link to one item, from another happ: main?at_project=SID&at_kind=milestone&at_item=SID. Without an item it is the project.
+state at_project: string = "" route
+state at_kind: string = "" route
+state at_item: string = "" route
 state edit: {} = {kind="", sid="", at="", draft={}}
+# What was typed and not saved when the window went: {edit, draft, project}.
+state left: {} = {} keep
 
 # The palette, and the item it finds something for; without one it finds everything.
 state finding: bool = false
@@ -33,6 +40,8 @@ query home = hero_planner.share.share_home()
 query mine = hero_planner.work.work_mine()
 query whole = hero_planner.project.project_export(project_sid=sid)
     when sid != ""
+query people = hero_planner.share.share_people(project_sid=sid)
+    when sid != ""
 query states = hero_planner.track.track_items(project_sid=sid)
     when sid != ""
 query load = hero_planner.track.track_load(req={project_sid=sid})
@@ -48,12 +57,14 @@ let tasks = urgent_first(todos.?value.orValue([]))
 let p = everything.filter(p, p.sid == sid).first().orValue({})
 let read = json.decode(whole.?value.orValue("{}"), Data).orValue({})
 let ready = read.?project.?sid.orValue("") == sid && sid != ""
-let d = ready ? sorted(read).merge({states=states.?value.orValue([]), load=load.?value.orValue([]), months=months.?value.orValue([])}) : {}
+let d = ready ? sorted(read).merge({states=states.?value.orValue([]), load=load.?value.orValue([]), months=months.?value.orValue([]), me=people.?value.orValue([]).filter(m, m.me).map(m, m.member_sid).first().orValue("")}) : {}
+# A link or a signal can point at what somebody else deleted since.
+let missing = in_project && ready && edit.kind != "" && edit.sid != "" && !(edit.kind in ["todo", "todo_list"]) && !has(row_of(rows(edit.kind, d, tasks), edit.sid).sid)
 let homes = home.?value.?mine.orValue([]) + home.?value.?shared.orValue([])
 let own_home = homes.filter(h, h.project_sid == sid).first().orValue({})
-let at_project = page == "project"
+let in_project = page == "project"
 # What could not be read while the rest is there; the page then shows what it had.
-let failed = [list, overs, todos, lists, mine, home] + (at_project && ready ? [whole, states, load, months] : [])
+let failed = [list, overs, todos, lists, mine, home] + (in_project && ready ? [whole, states, load, months] : [])
 let fault = failed.filter(q, has(q.error)).first().orValue({})
 
 action open(kind: string, of: string, at: string) = local
@@ -90,6 +101,28 @@ action example = call hero_planner.system.system_demo_project()
         refresh()
         visit(to=result, on="overview")
         toast success "The example is ready\nLook around, and delete it when you are done."
+# A card or another item that was deleted gets a new number; what was tied to the old one is tied to that.
+action bring_back(kind: string, row: {}, more: [{}]) = rpc(service="hero_planner", domain=domain(kind), method=kind + "_set", params=json.encode({data=row.merge({sid=null})}))
+    on ok: tie_again(of=json.decode(result, string).orValue(""), todo=more)
+    on err: toast danger err.message
+action tie_again(of: string, todo: [{}]) = local
+    do
+        if size(todo) == 0
+            toast success "It is back"
+            refresh()
+        else
+            tie_one(of=of, todo=todo)
+action tie_one(of: string, todo: [{}]) = rpc(service="hero_planner", domain=todo[0].domain, method=todo[0].method, params=json.encode({data=todo[0].data.merge({sid=null}).merge({todo[0].at: of})}))
+    on ok: tie_again(of=of, todo=todo.slice(1))
+    on err
+        toast danger err.message
+        refresh()
+action deleted(kind: string, row: {}) = local
+    do
+        if kind == "todo": set gone = row; set gone_at = int(ui.now)
+        if kind != "todo" && undoable(kind): toast "Deleted" action "Undo": bring_back(kind=kind, row=row, more=lost_with(d, kind, row.sid))
+        if !undoable(kind): toast "Deleted"
+        refresh()
 action restore = call hero_planner.todo.todo_set(data=gone.merge({sid=null}))
     on ok
         set gone = {}
@@ -101,14 +134,20 @@ action attach(link: {}) = call hero_planner.plan.link_add(req=link)
 
 # A project with people on other Heroes changes by itself.
 every 15s
-    if at_project && (own_home.?shared.orValue(false) || !own_home.?mine.orValue(true)) && edit.kind == "" && !finding: refresh()
+    if in_project && (own_home.?shared.orValue(false) || !own_home.?mine.orValue(true)) && edit.kind == "" && !finding: refresh()
+every 300ms
+    if at_project != ""
+        jump(project=at_project, kind=at_kind, of=at_item)
+        set at_project = ""
+        set at_kind = ""
+        set at_item = ""
 every 1s
     if gone_at > 0 && int(ui.now) > gone_at + 8
         set gone = {}
         set gone_at = 0
 
 command find "Search" keys="mod+k": set found_for = {kind="", sid=""}; set finding = true
-command new "New" keys="mod+n": open(kind=(at_project ? "card" : page == "todos" ? "todo" : "project"), of="", at=(page == "todos" ? todo_list : ""))
+command new "New" keys="mod+n": open(kind=(in_project ? "card" : page == "todos" ? "todo" : "project"), of="", at=(page == "todos" ? todo_list : ""))
 command again "Read again" keys="mod+r": refresh()
 
 if has(list.error) && size(projects) == 0
@@ -116,13 +155,23 @@ if has(list.error) && size(projects) == 0
         on again: refresh()
 else
     Row width="fill" height="fill" align=start lines="open"
-        Sidebar projects page=page sid=(at_project ? sid : "") open=tasks.filter(t, !t.done).size()
+        Sidebar projects page=page sid=(in_project ? sid : "") open=tasks.filter(t, !t.done).size()
             on find: set found_for = {kind="", sid=""}; set finding = true
             on page
                 set page = to
                 refresh()
             on project: visit(to=to, on="overview")
         Scroll width="fill" height="fill" gap=4.5 pad=(ui.width < 900 ? 4 : 7)
+            if has(left.edit) && edit.kind == ""
+                Row surface=card gap=3 padding=3 width="fill" align=center
+                    Icon "pencil" size=17 tone=mut
+                    Text ("You were writing a " + noun(left.edit.kind) + (left.draft.form[head_field(left.edit.kind)] == "" ? "" : ": “" + text.end(left.draft.form[head_field(left.edit.kind)], 50) + "”")) weight=medium fill=true
+                    Button "Throw away" size=sm tone=ghost
+                        on click: set left = {}
+                    Button "Go on" size=sm
+                        on click
+                            if left.project != "": visit(to=left.project, on=tab_of(left.edit.kind))
+                            resume(was=left.edit, draft=left.draft)
             if has(fault.error)
                 LoadError of=fault title=(has(list.error) ? "The planner does not answer. This is from before." : "Not everything could be read. This may be from before.") stale=true retry=true
                     on retry: refresh()
@@ -138,6 +187,10 @@ else
                     on open: open(kind=kind, of=sid, at="")
                     on visit: visit(to=to, on="overview")
                     on example: example()
+            elif page == "vault"
+                Vault everything
+                    on changed: refresh()
+                    on example: example()
             elif page == "todos"
                 Todos tasks lists=lists.?value.orValue([]) list<=>todo_list gone=gone.?title.orValue("")
                     on open: open(kind=kind, of=sid, at=at)
@@ -152,6 +205,7 @@ else
                     on open: open(kind=kind, of=sid, at=at)
                     on changed: refresh()
                     on visit: visit(to=to, on="overview")
+                    on removed: deleted(kind=kind, row=row)
                     on attach
                         set found_for = {kind=kind, sid=sid}
                         set finding = true
@@ -161,21 +215,31 @@ else
             else
                 Skeleton rows=6
 
-if edit.kind != "" && (ready || edit.kind == "todo" || edit.sid == "" || !at_project)
-    Editor edit.kind sid=edit.sid at=edit.at project=p d=(at_project ? d : {}).merge({templates=templates, lists=lists.?value.orValue([])}) todos=tasks board=board draft=edit.draft
+Modal "It is no longer there" open=missing width=420
+    on close: open(kind="", of="", at="")
+    Text "Somebody deleted it, or it is in another project." tone=mut
+    slot actions
+        Spacer
+        Button "Close" tone=primary
+            on click: open(kind="", of="", at="")
+if !missing && edit.kind != "" && (ready || edit.kind == "todo" || edit.sid == "" || !in_project)
+    Editor edit.kind sid=edit.sid at=edit.at project=p d=(in_project ? d : {}).merge({templates=templates, lists=lists.?value.orValue([])}) todos=tasks board=board draft=edit.draft
+        on typed: set left = has(draft.form) ? {edit=edit, draft=draft, project=(in_project ? sid : "")} : {}
         on close
+            set left = {}
             if has(draft.form): toast "What you changed is not saved" action "Undo": resume(was=edit, draft=draft)
             open(kind="", of="", at="")
         on saved
+            set left = {}
             open(kind="", of="", at="")
             refresh()
             if kind == "project" && fresh: visit(to=sid, on="board")
             if kind == "todo_list" && fresh: set todo_list = sid
             toast success (!fresh ? "Saved" : kind == "project" ? "Created\nYour board is ready: add the first card." : "Created")
         on removed
+            set left = {}
             open(kind="", of="", at="")
-            if kind == "todo": set gone = row; set gone_at = int(ui.now)
-            if kind != "todo": toast "Deleted"
+            deleted(kind=kind, row=row)
             if kind == "todo_list": set todo_list = ""
             if kind == "project"
                 set page = "projects"
@@ -183,7 +247,7 @@ if edit.kind != "" && (ready || edit.kind == "todo" || edit.sid == "" || !at_pro
             refresh()
 
 CommandPalette open<=>finding
-    groups = found_for.kind != "" ? finds(d, found_for) : commands(projects, at_project ? d : {})
+    groups = found_for.kind != "" ? finds(d, found_for) : commands(projects, in_project ? d : {})
     on run
         set finding = false
         if found_for.kind != "" && id.startsWith("make:")
@@ -192,6 +256,7 @@ CommandPalette open<=>finding
             attach(link=link_of(sid, found_for, ref(id)))
         elif id.startsWith("page:")
             set page = id.substring(5)
+            refresh()
         elif id.startsWith("new:")
             open(kind=id.substring(4), of="", at="")
         elif id.startsWith("project:")

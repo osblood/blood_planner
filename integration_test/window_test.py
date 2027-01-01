@@ -1,29 +1,47 @@
 #!/usr/bin/env python3
-"""The main work in the window, on the real planner of this Hero, in a window that is not on the screen.
+"""The main work in the planner happ, on the real planner of this Hero, in a window that is not on the screen.
 
-    window_test.py PROGRAM [FOLDER]     FOLDER: where pictures go
+    window_test.py [HNAV] [FOLDER]     FOLDER: where pictures go
 
-It makes a project and a to-do whose names start with test_, and takes them away again.
+It opens the happ in this repo, not the one in the running program. It makes a project and a to-do whose names start with test_, and takes them away again.
 """
-import os, re, sys
+import os, re, sys, time
 
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LIB = os.environ.get("BLOOD_LIB") or os.path.expanduser("~/hero/code/blood_lib")
 sys.path.insert(0, f"{LIB}/testing")
 from blood_ui import Ui
 
-WINDOW, PROJECT, TODO = "test_planner_ui", f"test_window_{os.getpid()}", f"test_todo_{os.getpid()}"
+WINDOW, PROJECT, TODO = "test_planner_happ", f"test_window_{os.getpid()}", f"test_todo_{os.getpid()}"
+
+
+def happ(hnav, window, page="main?page=today"):
+    """The command that opens it. It starts dark and at a place of its own, whatever this machine likes and was last at."""
+    return [os.path.abspath(hnav), "--dark", "--app", f"{ROOT}/services/hero_planner/happs2/planner", "--page", page, "--debug", window]
 
 
 class Window:
+    """The happ asks the service beside the window, so what is looked for may take a moment."""
+
     def __init__(self, ui, pictures): self.ui, self.pictures, self.n = ui, pictures, 0
 
     def all(self): return self.ui("ui_elements")
 
+    def wait(self, what, seconds=6):
+        end = time.time() + seconds
+        while True:
+            try: return what()
+            except (AssertionError, IndexError, StopIteration):
+                if time.time() > end: raise
+                time.sleep(0.05)
+
     def find(self, role, label, last=False):
         """The id and the place of an element whose label starts like this."""
-        hits = re.findall(rf'^(\w+)\s+{role} "(?:" = ")?{re.escape(label)}.*?  at (-?\d+),(-?\d+) size (\d+)x(\d+)', self.all(), re.M)
-        assert hits, f"no {role} {label!r} in\n{self.all()}"
-        return hits[-1 if last else 0]
+        def look():
+            hits = re.findall(rf'^(\w+)\s+{role} "(?:" = ")?{re.escape(label)}.*?  at (-?\d+),(-?\d+) size (\d+)x(\d+)', self.all(), re.M)
+            assert hits, f"no {role} {label!r} in\n{self.all()}"
+            return hits[-1 if last else 0]
+        return self.wait(look)
 
     def click(self, label, role="button", last=False): self.ui("ui_click", on=self.find(role, label, last)[0])
 
@@ -34,13 +52,30 @@ class Window:
         self.ui("ui_click", on=hits[0])
 
     def write(self, label, text):
-        self.click(label, "text field")
+        # A field that moves while it is pressed is missed: press again until it has the focus.
+        def there():
+            i = self.find("text field", label)[0]
+            self.ui("ui_click", on=i)
+            assert re.search(rf'^{i}\s.*\[[^\]]*focused', self.all(), re.M), f"{label} does not get the focus"
+        self.wait(there)
         self.ui("ui_type", text=text)
 
-    def sees(self, *texts):
-        for t in texts: assert t in self.all(), f"{t!r} is not in\n{self.all()}"
+    def drag(self, label, to):
+        """A card to the column with this name. The service is asked where it goes, and it lies there when the answer is in."""
+        _, x, y, *_ = self.find("button", label)
+        _, at, *_ = self.find("text", to)
+        self.ui("ui_drag", x=int(x) + 40, y=int(y) + 30, to_x=int(at) + 60, to_y=int(y) + 30)
+        def there(): assert abs(int(self.find("button", label)[1]) - int(at)) < 60, f"{label} is not in {to}"
+        self.wait(there)
 
-    def lacks(self, text): assert text not in self.all(), f"{text!r} is still there"
+    def sees(self, *texts):
+        def look():
+            for t in texts: assert t in self.all(), f"{t!r} is not in\n{self.all()}"
+        self.wait(look)
+
+    def lacks(self, text):
+        def look(): assert text not in self.all(), f"{text!r} is still there"
+        self.wait(look)
 
     def picture(self, name):
         self.n += 1
@@ -48,6 +83,7 @@ class Window:
 
 
 def use(w):
+    w.sees("New project")
     w.picture("start")
     # A project: a name is enough, and it has a board.
     w.click("New project")
@@ -69,10 +105,7 @@ def use(w):
         w.click("Create")
         w.sees(title)
     # Dragged to another column, and there it stays.
-    _, x, y, wide, high = w.find("button", "First card")
-    _, to, *_ = w.find("text", "Doing")
-    w.ui("ui_drag", x=int(x) + 40, y=int(y) + 30, to_x=int(to) + 60, to_y=int(y) + 30)
-    assert abs(int(w.find("button", "First card")[1]) - int(to)) < 60, "the card is not in Doing"
+    w.drag("First card", "Doing")
     w.picture("board")
     # Changed.
     w.click("First card")
@@ -198,6 +231,7 @@ def use(w):
 
 def clean(w):
     """Takes away what a test that failed left."""
+    w.sees("New project")
     if PROJECT in w.all():
         w.click(PROJECT)
         w.click("Edit project")
@@ -211,16 +245,16 @@ def clean(w):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) not in (2, 3): sys.exit(__doc__)
+    hnav = sys.argv[1] if len(sys.argv) > 1 else os.path.expanduser("~/hero/bin/hnav")
     with Ui() as ui:
-        print(ui("ui_start", window=WINDOW, command=[os.path.abspath(sys.argv[1])]))
-        w = Window(ui, sys.argv[2] if len(sys.argv) == 3 else "")
+        ui("ui_start", window=WINDOW, command=happ(hnav, WINDOW))
+        w = Window(ui, sys.argv[2] if len(sys.argv) > 2 else "")
         try: use(w)
         except BaseException:
             w.picture("failed")
             ui("ui_stop", window=WINDOW)
-            ui("ui_start", window=WINDOW, command=[os.path.abspath(sys.argv[1])])
+            ui("ui_start", window=WINDOW, command=happ(hnav, WINDOW))
             clean(w)
             raise
         finally: ui("ui_stop", window=WINDOW)
-    print("ok: the planner in its window")
+    print("ok: the main work in the planner happ")

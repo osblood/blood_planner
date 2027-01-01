@@ -45,5 +45,7 @@ component Sidebar(projects: [{}], page: string, sid: string, open: int)
                     Link (string(size(active) - 9) + " more")
                         on click: emit page(to="projects")
         Spacer grow=true
+        Place "settings" label="This planner" here=(page == "vault")
+            on click: emit page(to="vault")
         Place (ui.dark ? "sun" : "moon") label=(ui.dark ? "Light" : "Dark")
             on click: shade()

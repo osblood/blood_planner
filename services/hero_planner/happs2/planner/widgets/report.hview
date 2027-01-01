@@ -14,7 +14,7 @@ component Report(p: {})
     action fetch(path: string) = call hero_planner.report.report_download(path=path)
         on ok: save {name=result.filename, data=result.content_base64}
         on err: toast danger err.message
-    let files = [{name="PDF", path=made.?pdf_path.orValue("")}, {name="Word", path=made.?docx_path.orValue("")}, {name="Ebook", path=made.?ebook_path.orValue("")}, {name="Markdown", path=made.?md_path.orValue("")}].filter(f, f.path != "")
+    let files = [{name="PDF", path=made.?pdf_path.orValue("")}, {name="Word", path=made.?docx_path.orValue("")}, {name="Ebook", path=made.?ebook_path.orValue("")}].filter(f, f.path != "")
     Row gap=3 width="fill" align=center wrap=true
         Segmented ["weekly", "status", "full"] labels=["This week", "Status", "Everything"] value<=>kind
             on change: set made = {}
@@ -29,6 +29,8 @@ component Report(p: {})
                 for f in files key f.name
                     Button f.name icon="download" size=sm disabled=fetch.running
                         on click: fetch(path=f.path)
+                Button "Markdown" icon="download" size=sm disabled=(text.?value.orValue("") == "")
+                    on click: save {name=kind + "_report.md", text=text.value}
     LoadError of=text title="The report could not be made" retry=true
         on retry: reload text
     if text.?value.orValue("") != ""
