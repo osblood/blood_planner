@@ -28,6 +28,10 @@ Clients connect to `hplanner` over the Hero binary RPC Unix socket (`rpc_bin.soc
   - system (health, demo project, counts, reset)
 ```
 
+## The Same Contract as the Rust Planner
+
+Blood Planner implements the full `hero_planner` contract: the same schemas, method IDs, answers, and SQLite database layout. It speaks binary RPC only, over `rpc_bin.sock`. It also has the same service name, `hero_planner`, so the two cannot run at the same time. The domains `guest` and `peers` are new here: with them two planners talk to each other directly, and not by messages through a Communicator.
+
 ## Storage, Vaults, and Security Boundaries
 
 - **Durable store + fast working copy:** Rows are persisted in **Foundry** under `default/_osis/planner/system` while a local SQLite database at `~/hero/var/hero_planner/hero_planner.sqlite` serves low-latency reads and atomic transactions.

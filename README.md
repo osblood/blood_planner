@@ -64,4 +64,3 @@ invitation waits and nothing arrives.
 and after, about 8 ms with one of some hundred rows; `store` has no place yet to hear of a write.
 
 [From OSchema to Server](docs/blood_planner_tutorial/01_what_you_get.md) is the tutorial: this service, step by step.
-This is research: no Hero runs on it.
