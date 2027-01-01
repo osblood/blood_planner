@@ -58,11 +58,11 @@ let p = everything.filter(p, p.sid == sid).first().orValue({})
 let read = json.decode(whole.?fresh.orValue("{}"), Data).orValue({})
 let ready = read.?project.?sid.orValue("") == sid && sid != ""
 let d = ready ? sorted(read).merge({states=states.?fresh.orValue([]), load=load.?fresh.orValue([]), months=months.?fresh.orValue([]), me=people.?fresh.orValue([]).filter(m, m.me).map(m, m.member_sid).first().orValue("")}) : {}
+let in_project = page == "project"
 # A link or a signal can point at what somebody else deleted since.
 let missing = in_project && ready && edit.kind != "" && edit.sid != "" && !(edit.kind in ["todo", "todo_list"]) && !has(row_of(rows(edit.kind, d, tasks), edit.sid).sid)
 let homes = home.?value.?mine.orValue([]) + home.?value.?shared.orValue([])
 let own_home = homes.filter(h, h.project_sid == sid).first().orValue({})
-let in_project = page == "project"
 # What could not be read while the rest is there; the page then shows what it had.
 let failed = [list, overs, todos, lists, mine, home] + (in_project && ready ? [whole, states, load, months] : [])
 let fault = failed.filter(q, has(q.error)).first().orValue({})

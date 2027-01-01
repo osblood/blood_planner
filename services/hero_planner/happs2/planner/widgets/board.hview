@@ -94,7 +94,7 @@ component Card(c: {}, ends: [string], who: string, columns: [string])
         on click: emit open()
         Row gap=1 width="fill" align=start
             Text text.end(c.title, 44) size=13.5 line=18 weight=medium tone=(done ? "mut" : "") fill=true
-            MenuButton icon="ellipsis_vertical" size=sm title=("Actions for " + c.title) quiet=true
+            MenuButton icon="ellipsis_vertical" size=sm title=("Actions for " + c.title)
                 menu
                     MenuItem "Open" icon="pencil"
                         on click: emit open()
