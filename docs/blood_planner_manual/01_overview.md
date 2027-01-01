@@ -37,10 +37,10 @@ It also makes a report of a project, as PDF, Word and ebook. And you can share a
 
 ## How it fits together
 
-<!-- mdbooklet:image width="100%" align="center" caption="One planner for your window, the Navigator and agents. Another Hero can have a copy of a project" -->
+<!-- mdbooklet:image width="100%" align="center" caption="One planner for the Navigator and agents. Another Hero can have a copy of a project" -->
 ![Who uses the planner, where the rows are, and how another Hero takes part](svg/parts.svg)
 
-1. You use the window `hplanner_ui`, or the same pages in the Navigator. An agent makes the same calls. All see the same data.
+1. You use the app Planner in the Navigator: `hnav --app hero_planner/planner`. An agent makes the same calls. All see the same data.
 2. `hplanner` is the service on your Hero. It works out what is late and what it will cost from the dates, links and costs that are there. It stores none of that, so it is never old.
 3. The rows are in Foundry, the store of a Hero. SQLite has a working copy, for quick answers.
 4. For a report it asks the document generator of your Hero.

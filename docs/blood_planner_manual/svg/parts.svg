@@ -1,20 +1,16 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 560" width="960" height="560" font-family="ui-monospace, Menlo, Consolas, 'DejaVu Sans Mono', monospace" role="img" aria-label="You, the Navigator and agents ask one service. It keeps the rows and works out what is late. Another Hero has a copy of a project that you share">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 560" width="960" height="560" font-family="ui-monospace, Menlo, Consolas, 'DejaVu Sans Mono', monospace" role="img" aria-label="The Navigator and agents ask one service. It keeps the rows and works out what is late. Another Hero has a copy of a project that you share">
 <defs><marker id="r" markerWidth="9" markerHeight="8" refX="8" refY="4" orient="auto"><path d="M0 0L9 4L0 8z" fill="#ff4258"/></marker><marker id="d" markerWidth="9" markerHeight="8" refX="8" refY="4" orient="auto"><path d="M0 0L9 4L0 8z" fill="#c9c3bc"/></marker></defs>
 <rect width="960" height="560" fill="#0a0a0a"/>
 <rect x="20" y="20" width="111" height="24" fill="#ff4258"/>
 <text x="28" y="37" font-size="14" fill="#0a0a0a" font-weight="600">WHO USES IT</text>
-<rect x="20" y="54" width="190" height="62" rx="6" fill="#161413" stroke="#3a3431" stroke-width="1.5"/>
-<text x="32" y="79" font-size="15" fill="#f4f1ee" font-weight="600">hplanner_ui</text>
-<text x="32" y="102" font-size="13" fill="#c9c3bc">a window of its own</text>
-<rect x="225" y="54" width="190" height="62" rx="6" fill="#161413" stroke="#3a3431" stroke-width="1.5"/>
-<text x="237" y="79" font-size="15" fill="#f4f1ee" font-weight="600">The Navigator</text>
-<text x="237" y="102" font-size="13" fill="#c9c3bc">the same pages</text>
-<rect x="430" y="54" width="190" height="62" rx="6" fill="#161413" stroke="#3a3431" stroke-width="1.5"/>
-<text x="442" y="79" font-size="15" fill="#f4f1ee" font-weight="600">An agent</text>
-<text x="442" y="102" font-size="13" fill="#c9c3bc">the same calls</text>
-<polyline points="160,116 160,166" fill="none" stroke="#ff4258" stroke-width="2" marker-end="url(#r)"/>
-<polyline points="320,116 320,166" fill="none" stroke="#ff4258" stroke-width="2" marker-end="url(#r)"/>
-<polyline points="525,116 525,166" fill="none" stroke="#ff4258" stroke-width="2" marker-end="url(#r)"/>
+<rect x="20" y="54" width="290" height="62" rx="6" fill="#161413" stroke="#3a3431" stroke-width="1.5"/>
+<text x="32" y="79" font-size="15" fill="#f4f1ee" font-weight="600">The Navigator: hnav</text>
+<text x="32" y="102" font-size="13" fill="#c9c3bc">the app Planner</text>
+<rect x="330" y="54" width="290" height="62" rx="6" fill="#161413" stroke="#3a3431" stroke-width="1.5"/>
+<text x="342" y="79" font-size="15" fill="#f4f1ee" font-weight="600">An agent</text>
+<text x="342" y="102" font-size="13" fill="#c9c3bc">the same calls</text>
+<polyline points="165,116 165,166" fill="none" stroke="#ff4258" stroke-width="2" marker-end="url(#r)"/>
+<polyline points="475,116 475,166" fill="none" stroke="#ff4258" stroke-width="2" marker-end="url(#r)"/>
 <rect x="20" y="134" width="93" height="24" fill="#ff4258"/>
 <text x="28" y="151" font-size="14" fill="#0a0a0a" font-weight="600">YOUR HERO</text>
 <rect x="680" y="134" width="119" height="24" fill="#ff4258"/>
