@@ -1,0 +1,39 @@
+# What is in this repo. hlab has the rules: `hlab make` lists what it can do here.
+# blood_planner: the service hero_planner, in the place of the one in Rust
+# The program is hplanner (the service, which answers as hero_planner); its screens are the happ in services/hero_planner/happs2.
+
+[[program]]
+name = "hplanner"
+dir = "server"
+
+[[task]]
+name = "tools"
+line = "The programs of the tests, in target/: the checker of a file, and the client"
+after = ["gen"]
+run = [["blood", "build", "--dev", "planner.check.main", "-o", "target/planner_check"], ["blood", "build", "--dev", "compat.main", "-o", "target/compat"]]
+
+[[task]]
+name = "memory"
+line = "How much memory it uses under hero_proc, beside the Rust one"
+after = ["release", "tools"]
+run = [["make", "--no-print-directory", "-C", "integration_test", "memory"]]
+
+[[task]]
+name = "contract"
+line = "Copy the contract again from ../hero_planner, but for guest, peers and happs2, which are ours. Commit it by itself"
+run = [["rsync", "-a", "--delete", "--exclude=/oschemas/guest", "--exclude=/oschemas/peers", "--exclude=/happs2", "../hero_planner/services/hero_planner/", "services/hero_planner/"], ["git", "status", "--short", "services"]]
+
+[[task]]
+name = "happ-test"
+line = "The planner happ, used from start to end, on the real server, off the screen. PICTURES=<folder> keeps what it saw"
+run = [["scripts/happ_test.sh"]]
+
+[[task]]
+name = "test-integration"
+line = "Against the service that runs here"
+run = [["make", "--no-print-directory", "-C", "integration_test"]]
+
+[[task]]
+name = "test-compat"
+line = "Blood and Rust: the same answers"
+run = [["make", "--no-print-directory", "-C", "compatibility_test"]]
