@@ -78,6 +78,11 @@ priv layer App(methods: Vec<rpcbin.Method>): rpcbin.Handler needs { sql.Db, stor
         may_call(methods[index].full, who)?
         rpcbin.no_stream()?
     }
+    fn rest() -> rpcbin.Resting {
+        let r = foundry_rows.resting()
+        sharing_rest(mut r) catch { rpcbin.Fault { text, .. } => r.busy.push("its rows cannot be read: $text") }
+        r
+    }
 }
 
 /// Another vault than that of this Hero itself is only for this Hero and its admins.
@@ -165,6 +170,7 @@ priv fn serve_as(name: str, file: str, repo: str, about: command_line.About) -> 
             store.make_tables()?
             open_all()?
             foundry_rows.prepare()?
+            foundry_rows.fresh()
             run(server)?
         }
     } catch {
